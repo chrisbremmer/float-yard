@@ -1,0 +1,45 @@
+// World units are metres. Negative Z points down the long axis of the yard.
+export type Block = {x:number,z:number,w:number,d:number,y:number,h:number,band?:number,ramp?:boolean}
+export const blocks:Block[]=[]
+function box(x:number,z:number,w:number,d:number,h:number,band?:number,y=0){
+  blocks.push({x,z,w,d,y,h,band})
+}
+function incline(x:number,z:number,w:number,d:number,h:number){
+  blocks.push({x,z,w,d,h,y:0,ramp:true})
+}
+// Stepping stones
+box(-.94,-11.2,1.4,1.4,3.2,1.48)
+box(1.43,-20.3,1.5,1.5,3.28,1.46)
+box(3.55,-28,1.36,1.36,3.05,1.38)
+// Twin towers and the sight port in the back parapet
+for(const x of [-2.15,12.25]) box(x,-35,4.5,5,5.85,1.23)
+for(const x of [1.98,8.12]) box(x,-35.6,3.76,2.6,5.85,1.23)
+box(5.05,-35.6,2.38,2.6,2.95)
+box(5.05,-35.6,2.38,2.6,.74,undefined,5.11)
+for(const [x,z] of [[-5.75,-24],[9.9,-21.1]]){
+  incline(x,z-3.1,2.4,6.2,2.95)
+  box(x,z-7.45,2.4,2.5,2.95)
+}
+// Covered flanks, split at the openings for solid walls and overhead clearance.
+for (const [x,z,s] of [[-11.3,-21,-1],[10.25,-19.4,1]]){
+  box(x+s*1.85,z,4.1,6.8,3.9,1.42,2.85)
+  for(const end of [-1,1]) box(x+s*1.85,z+2.94*end,4.1,.92,2.85)
+  box(x+s*3.55,z,.7,5,2.85)
+  box(x+s*2.7,z-4.45,5.5,2.1,3.35,1.5)
+  box(x+s*.32,z+5.8,4,4.8,5.78,1.3)
+}
+box(-3.93,-3.45,5.5,1.95,5.6,1.2)
+box(6.7,-7.25,5.1,3.8,6.4,1.35)
+// Home deck and a return path from the sand
+box(0,2.1,5.7,6.2,6,1.2)
+for (const s of [-1,1]){
+  box(4.1*s,3.95,2.5,2.5,6)
+  incline(s*4.1,-1.3,2.5,8,3)
+  box(s*4.1,-6.55,2.5,2.5,3)
+  box(10*s,-2.8,2.6,2.6,3.8,1.3)
+  box(s*15,-8,2,12,3.4,1.3)
+  box(s*9,7,4,2,2.4,1.15)
+}
+export function height(b:Block,z:number){
+  return b.y+b.h*(b.ramp?Math.min(1,Math.max(0,.5+(b.z-z)/b.d)):1)
+}
