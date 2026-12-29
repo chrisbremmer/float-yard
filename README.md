@@ -1,39 +1,47 @@
 # Float Yard
 
-A low-gravity, first-person visual prototype built in Three.js. The opening view holds at the apex of a jump so you can compare frames. Click to explore the yard.
+A desktop, single-player practice yard built in Three.js. Jump between the red-banded pillars, brake into a precise first shot, or try to follow the airborne target with a short burst.
 
-![Opening frame captured in Chrome](docs/float-yard.png)
+![Rifle firing in Chrome](docs/range.png)
 
-## Run
+## Play
 
-Use Node 22.13+ and a desktop browser with WebGL 2.
+Use Node 22.13+ and a desktop browser with WebGL 2. Run `npm ci` and `npm run dev`, then open the local URL printed by Vite. Click once to capture the mouse and enable sound. The first click never fires.
 
-```sh
-npm ci
-npm run dev
-```
-
-For an offline copy, run `npm run standalone` and open `dist/Float-Yard.html` in Chrome. The page contains the bundled renderer. All models, textures, lightmaps and HUD graphics are generated locally. The README screenshot is never loaded by the game.
-
-## Controls
+For a portable copy run `npm run standalone` and open `dist/Float-Yard.html` in Chrome. The single file includes Three.js and generates the models, artwork, lighting and sounds locally. No server, accounts or external assets are required.
 
 | Input | Action |
 | --- | --- |
-| Click | Capture mouse and start animation. Drag to look if capture is denied. |
-| WASD / Left Shift | Move / walk |
-| Space / C | Jump / crouch |
-| H | Toggle help |
-| Esc | Release mouse |
-| R | Restore the opening view |
+| Mouse / left button | Look / fire. Hold for automatic fire. |
+| Drag / F | Look / fire if the browser rejects pointer lock |
+| R | Reload |
+| WASD / Shift | Move / walk quietly |
+| Space / C | Jump / crouch. Crouch after takeoff to tuck your feet. |
+| G | Cycle gravity 400, 700 and 800 while grounded |
+| B | Toggle assisted or manually timed hops |
+| T | Toggle the three stationary targets |
+| [ and ] | Adjust sensitivity |
+| M or minus and plus | Toggle mute or adjust volume |
+| H / Esc | Show controls / release mouse |
+| Backspace | Reset the range, score and gravity |
 
-The reference framing is 4:3. Widescreen expands the horizontal view. Try a running jump off the starting ledge toward the first red-banded pillar. Gravity is 400 world units per second squared at 40 units per metre.
+## Three drills
+
+1. **Brake and tap.** From the starting deck, strafe right and briefly tap left before firing. The reticle tightens once horizontal speed falls below half running speed. Try again with a simple key release.
+2. **Check the spray.** Fire a full magazine at a nearby wall. Compare the marks with three-round bursts, then repeat while crouched. Recoil moves the actual aim. Spread grows independently. A brief counter-step cannot erase an ongoing burst.
+3. **Catch the jumper.** Press T to hide the fixed targets. Try hitting the jumper on takeoff, at the apex and on landing. Switch gravity and jump alongside it. Gravity changes your movement. The target repeats its original training route so you can compare attempts.
 
 ## Scope
 
-The jumper follows a looping animation. Health, ammunition and radar contacts are illustrative. There is no combat, audio, networking or persistent state. The controller supports basic exploration and collision, with invisible outer limits. The scene uses a separate camera for the rifle, static projected shadows for the sand and a procedural desert panorama.
+The Latch rifle carries 24 rounds with unlimited spare magazines. It cycles every 14 steps at 120 Hz. A clean headshot or four body hits drop a target. Limb hits deal slightly less. The two-stage reload and bolt action take 2.3 seconds. The targets use animated mesh intersections and solid cover blocks shots. Targets respawn after 1.65 seconds.
 
-## Checks
+The score shows targets down, headshots and hit percentage. The clock shows practice time. Health and armor are visual placeholders. The targets don't fire back and have no AI. There is no multiplayer. Movement and weapon settings are original tuning choices inspired by early community shooters.
 
-- `npm test` runs the fixed-step motion and collision tests.
-- `npm run build` type-checks and bundles the browser build.
-- With the dev server running, use `npx playwright install chromium` once and `npm run test:browser`. The smoke test writes captures to `test-results/`. Set `CHANNEL=chrome` to require pointer lock in installed Chrome. The default test also accepts drag-to-look.
+## Verify
+
+- `npm test` checks movement, accuracy, recoil, cadence, reload timing, animated hit detection, cover and respawns.
+- `npm run build` type-checks and bundles the game.
+- With Vite running, use `npx playwright install chromium` once and `npm run test:browser`. This smoke test also accepts drag-to-look. Use `CHANNEL=chrome npm run test:browser` with installed Chrome to require pointer lock.
+- `npm run test:range` uses installed Chrome with scripted mouse and keyboard inputs, a controlled animation clock and drawn HUD checks. Both browser tests accept a URL as an argument after `--`. Captures go to `test-results/`.
+
+![Magazine change in Chrome](docs/reload.png)
