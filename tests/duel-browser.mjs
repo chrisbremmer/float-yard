@@ -1,10 +1,10 @@
 // Two real Chrome tabs play each other over the local stand-in for the room.
-// node --experimental-strip-types tests/duel-browser.mjs [flow|combat|seats|links|rough] [url]
+// node --experimental-strip-types tests/duel-browser.mjs [flow|combat|seats|controls|links|rough] [url]
 // No part runs all of them. No URL tests a fresh build of its own.
 import { spawn } from 'node:child_process'
 import { capture, clear, host, joinCode, kill, open, peek, quantile, ready, report, serve, sleep, until } from './helpers/browser.mjs'
 
-const parts = { flow, combat, seats, links, rough }
+const parts = { flow, combat, seats, controls, links, rough }
 const args = process.argv.slice(2)
 const url = args.find((a) => a.startsWith('http'))
 const part = args.find((a) => a !== url)
@@ -52,6 +52,76 @@ async function agree(a, b, key) {
     const [x, y] = await Promise.all([a.see(), b.see()])
     return JSON.stringify(x[key]) === JSON.stringify(y[key])
   }, 2500)
+}
+
+// Keys and settings around a duel, on a Mac and on Windows.
+async function controls() {
+  const { h, g } = await pair('')
+  await ready(h)
+  await ready(g)
+  await Promise.all([h.live(), g.live()])
+  await capture(g)
+  const speed = async (p) => {
+    const { me } = await p.see()
+    return Math.hypot(me.vx, me.vz)
+  }
+  await r.step('a key held while the mouse is freed keeps working, then lets go', async () => {
+    await g.key('s', true)
+    await sleep(200)
+    await g.page.evaluate(() => document.exitPointerLock())
+    await until('unlocked', async () => !(await g.see()).locked)
+    await g.key('s', false)
+    await g.key('d', true)
+    await sleep(100)
+    await capture(g)
+    await g.page.evaluate(() => document.exitPointerLock())
+    await until('unlocked again', async () => !(await g.see()).locked)
+    await sleep(150)
+    const moving = await speed(g)
+    await g.key('d', false)
+    await sleep(500)
+    const after = await speed(g)
+    if (moving < 1 || after > 0.05) throw Error(`moving ${moving}, after release ${after}`)
+  })
+  await r.step('Ctrl+R in a duel does not refresh', async () => {
+    const stopped = await g.page.evaluate(
+      () => !window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyR', ctrlKey: true, cancelable: true })),
+    )
+    if (!stopped) throw Error('not prevented')
+  })
+  await r.step('Ctrl crouches on a Mac only', async () => {
+    const eye = async (p) => {
+      await p.key('Control', true)
+      await sleep(500)
+      const { me } = await p.see()
+      await p.key('Control', false)
+      await sleep(500)
+      return me.eye
+    }
+    const page = g.page
+    const real = await page.evaluate(() => /Mac/.test(navigator.platform))
+    const here = await eye(g)
+    if (real !== here < 0.95) throw Error(`mac ${real}, eye ${here}`)
+    await h.page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'Win32' }))
+    await h.page.reload()
+    await until('host back', async () => (await h.see()).link === 'up', 15000)
+    await ready(h)
+    await ready(g)
+    await h.live()
+    const windows = await eye(h)
+    if (windows < 0.95) throw Error('crouched on Windows')
+    return `eye ${here} here, ${windows} as Windows`
+  })
+  await r.step('sensitivity and volume survive a refresh', async () => {
+    const saved = () => h.page.evaluate(() => localStorage.getItem('float-yard-settings'))
+    for (const k of [']', ']', '-']) await h.page.keyboard.press(k)
+    const before = await saved()
+    await h.page.reload()
+    await sleep(800)
+    await h.page.keyboard.press(']')
+    const [a, b] = [before, await saved()].map((x) => JSON.parse(x))
+    if (!(a.sensitivity > 0.002 && b.sensitivity > a.sensitivity && a.volume < 0.7 && b.volume === a.volume)) throw Error(`${before} then ${JSON.stringify(b)}`)
+  })
 }
 
 // Lobby to rematch, the way two friends would go through it.
