@@ -21,13 +21,11 @@ import {
 } from './wire.ts'
 
 const perMs = 120 / 1000
-const sendEvery = 1000 / 30
 const idleEvery = 400
 const quiet = 1500 // silence that counts as an interruption
 const gone = 20000 // and silence that ends it
 const claimFor = 1000
 const findFor = 6000
-const fastLane = 'moment' // optional event topic. Presence alone is enough to play
 
 type Options = {
   token: string // private to this browser tab. Survives a reload, not a new tab
@@ -110,14 +108,10 @@ abstract class Seated implements Session {
   protected epoch = -1
   protected rev = 0
   protected remote = { visit: '', peer: '', rev: -1, q: 0, heard: 0, echoed: -1 }
-  protected urgent = false
   private read = new Map<string, unknown>()
-  private mailbox: { peer: string; data: unknown }[] = []
   private delayed: DuelEvent[] = []
   private lastSend = -Infinity
-  private credit = 3
-  private bursts: number[] = []
-  private fast = true
+  private told = ''
   private pings: number[] = []
   private heardAt: number[] = []
   private shotAt = -Infinity
@@ -166,13 +160,6 @@ abstract class Seated implements Session {
   protected attach(room: NamedRoom) {
     this.room = room
     this.read.clear()
-    try {
-      room.on(fastLane, (msg) => {
-        if (!msg.sameTab && this.mailbox.length < 64) this.mailbox.push({ peer: msg.peer, data: msg.data })
-      })
-    } catch {
-      this.fast = false
-    }
   }
 
   update(now: number) {
@@ -183,7 +170,6 @@ abstract class Seated implements Session {
       this.settleCamera(dt)
       return
     }
-    for (const { peer, data } of this.mailbox.splice(0)) this.hear(peer, data)
     for (const peer of this.room.peers()) {
       if (this.ended) return
       // The room hands back the same object until something new arrives.
@@ -198,10 +184,11 @@ abstract class Seated implements Session {
     this.playback.advance(now)
     this.deliver()
     this.settleCamera(dt)
-    this.credit = Math.min(3, this.credit + dt / sendEvery)
-    const active = this.remote.visit !== ''
-    const due = now - this.lastSend >= (active ? sendEvery - 2 : idleEvery)
-    if (this.credit >= 1 && (due || (this.urgent && now - this.lastSend >= 12))) this.publish()
+    // Hand over the newest state every frame and let the platform pace itself.
+    // A timer of our own beats against its 30 Hz one and loses 40% of updates.
+    const visit = this.remote.visit
+    if (visit !== '' || visit !== this.told || now - this.lastSend >= idleEvery) this.publish()
+    this.told = visit
   }
 
   // This page slept. The other side wasn't silent, we weren't listening.
@@ -221,7 +208,6 @@ abstract class Seated implements Session {
     if (!this.room) return
     this.rev++
     this.lastSend = this.clock
-    this.credit--
     const packet = this.packet()
     const bytes = JSON.stringify(packet).length
     this.stats.sent++
@@ -229,18 +215,6 @@ abstract class Seated implements Session {
     this.stats.maxBytes = Math.max(this.stats.maxBytes, bytes)
     // A rejected update is one more lost packet. The next one repeats it all.
     this.room.presence({ d: packet }).catch(() => {})
-    // The live relay holds presence for up to about 70 ms. A few emits a second,
-    // where this viewer may send them, get trigger pulls and hits there sooner.
-    if (this.urgent && this.fast && this.remote.visit) {
-      this.bursts = this.bursts.filter((t) => this.clock - t < 1000)
-      if (this.bursts.length < 6) {
-        this.bursts.push(this.clock)
-        this.room.emit(fastLane, packet).catch((e) => {
-          if (e?.code !== 'upstream_error') this.fast = false
-        })
-      }
-    }
-    this.urgent = false
   }
 
   protected head() {
@@ -445,7 +419,6 @@ export class HostSession extends Seated {
       this.queue(e)
       const theirs = e.seat === 1 && e.type !== 'hit' && e.type !== 'kill' && e.type !== 'point'
       if (this.guest && !theirs) this.outgoing.push(e)
-      if (e.type === 'hit' || e.type === 'kill') this.urgent = true
     }
   }
 
@@ -583,7 +556,6 @@ export class HostSession extends Seated {
       })
       shot = simulate(this.player, this.gun, input, this.onCue)
       this.duel.receive(0, this.epoch, [input])
-      if (shot) this.urgent = true
     }
     this.duel.step()
     this.take()
@@ -704,7 +676,15 @@ export class GuestSession extends Seated {
     if (!this.fresh(p)) return
     if (p.b) return this.end('The host closed the yard.')
     if (!p.g || p.g.s !== this.visit) {
-      if (p.g && p.g.u !== this.user) return this.end(this.welcomed ? 'Your seat was taken.' : 'Yard is full.')
+      if (p.g && p.g.u !== this.user) {
+        if (this.welcomed) return this.end('Your seat was taken.')
+        // The last word before a seat opened can still be in the mailbox.
+        // Only believe a yard is full if it goes on saying so.
+        if (this.fullAt < 0) this.fullAt = this.clock
+        if (this.clock - this.fullAt >= 1000) this.end('Yard is full.')
+        return
+      }
+      this.fullAt = -1
       if (p.g && this.welcomed) return this.end('Opened in another tab.')
       // The host gave up on us after a long silence, and will seat us again
       // only as a new visit.
@@ -715,6 +695,8 @@ export class GuestSession extends Seated {
     this.welcomed = true
     this.receive(p, p.state)
   }
+
+  private fullAt = -1
 
   // Trip time without the wait for the other side's next send.
   protected timed(wire: number) {
@@ -842,7 +824,6 @@ export class GuestSession extends Seated {
     this.pending.push({ input, p: { ...this.player }, gun: { ...gunState(this.gun) } })
     this.player.yaw = yaw
     this.player.pitch = pitch
-    if (press || reload || shot) this.urgent = true
     return shot
   }
 

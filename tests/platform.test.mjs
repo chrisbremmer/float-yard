@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { LocalRoom, conditions, local, openRoom } from '../src/platform.ts'
 
-const clean = { delay: 0, jitter: 0, loss: 0, rate: 14.5 }
+const clean = { delay: 0, jitter: 0, loss: 0, rate: 22 }
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 let serial = 0
 function pair(t, link = clean) {
@@ -64,7 +64,7 @@ test('fast updates coalesce to the relay rate and only ever move forward', async
     await wait(5)
   }
   await wait(150)
-  assert.ok(seen.length >= 8 && seen.length <= 18, 'delivered ' + seen.length)
+  assert.ok(seen.length >= 12 && seen.length <= 26, 'delivered ' + seen.length)
   assert.deepEqual(seen, [...seen].sort((p, q) => p - q))
   assert.equal(seen.at(-1), n)
 })

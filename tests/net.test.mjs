@@ -480,8 +480,8 @@ for (const [i, c] of conditions.entries())
     }
   })
 
-for (const [i, c] of [...conditions, { delay: 60, jitter: 10, loss: 2, emits: true }].entries())
-  test(`a fight to five agrees on both screens: ${label(c)}${c.emits ? ' with emits' : ''}`, async () => {
+for (const [i, c] of conditions.entries())
+  test(`a fight to five agrees on both screens: ${label(c)}`, async () => {
     const { net, a, b, pages } = await live({ ...c, seed: 60 + i })
     a.play = hunt(7 + i)
     b.play = hunt(107 + i)

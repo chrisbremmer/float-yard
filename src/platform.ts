@@ -59,7 +59,7 @@ export async function openRoom(): Promise<Room> {
 }
 
 // ?delay= and ?jitter= are one-way milliseconds, ?loss= is a percentage and
-// ?rate= is updates delivered per second.
+// ?rate= is updates delivered per second. ?delay=35&jitter=15 is close to live.
 export function conditions(search: string): Conditions {
   const query = new URLSearchParams(search)
   const read = (key: string, fallback: number, max: number) => {
@@ -70,7 +70,7 @@ export function conditions(search: string): Conditions {
     delay: read('delay', 0, 5000),
     jitter: read('jitter', 0, 5000),
     loss: read('loss', 0, 100),
-    rate: Math.max(1, read('rate', 14.5, 240)),
+    rate: Math.max(1, read('rate', 22, 240)),
   }
 }
 

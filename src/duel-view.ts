@@ -24,7 +24,7 @@ export class DuelView {
   deadAt = -100
   // Hits shown the instant they were fired, waiting for the host to agree.
   private predicted: number[] = []
-  readonly tally = { predicted: 0, agreed: 0, late: 0 }
+  readonly tally = { predicted: 0, agreed: 0, late: 0, spent: 0, refused: 0 }
   private beeped = 0
   private phase = ''
   private feedAt = -100
@@ -72,7 +72,10 @@ export class DuelView {
     this.avatar.group.visible = !!this.rival
     if (this.rival) this.avatar.update(this.rival, dt, time)
     // A prediction the host never confirmed was wrong. Forget it.
-    while (this.predicted.length && time - this.predicted[0] > 1.5) this.predicted.shift()
+    while (this.predicted.length && time - this.predicted[0] > 1.5) {
+      this.predicted.shift()
+      this.tally.refused++
+    }
     if (time - this.feedAt > 4 && this.feed.length) {
       this.feed.shift()
       this.feedAt = time
@@ -108,10 +111,13 @@ export class DuelView {
     this.audio.play('shot')
     if (hit.part && hit.point && this.session.phase === 'live') {
       this.fx.flesh(time, this.end.set(hit.point.x, hit.point.y, hit.point.z))
-      this.lastHit = time
-      this.tally.predicted++
-      this.predicted.push(time)
-      this.audio.play(hit.part === 'head' ? 'head' : 'hit')
+      // The host has no wait: the verdict already came with the shot.
+      if (this.session.seat === 1) {
+        this.lastHit = time
+        this.tally.predicted++
+        this.predicted.push(time)
+        this.audio.play(hit.part === 'head' ? 'head' : 'hit')
+      }
     }
     return hit
   }
@@ -122,7 +128,10 @@ export class DuelView {
     else this.theirs(e)
     if (e.type === 'kill') {
       const won = e.seat === s.seat
-this.feed.push((won ? 'YOU|RIVAL' : 'RIVAL|YOU') + (e.head ? '|head' : ''))
+      // Still unanswered: fired while the news of this kill was on its way.
+      this.tally.spent += this.predicted.length
+      this.predicted.length = 0
+      this.feed.push((won ? 'YOU|RIVAL' : 'RIVAL|YOU') + (e.head ? '|head' : ''))
       if (this.feed.length > 4) this.feed.shift()
       this.feedAt = this.time
       if (won) this.audio.play('kill')
@@ -135,7 +144,7 @@ this.feed.push((won ? 'YOU|RIVAL' : 'RIVAL|YOU') + (e.head ? '|head' : ''))
   }
   private mine(e: DuelEvent) {
     if (e.type !== 'hit') return
-    if (this.predicted.shift() !== undefined) {
+    if (this.session.seat === 1 && this.predicted.shift() !== undefined) {
       this.tally.agreed++
       return
     }

@@ -1,7 +1,7 @@
 {
   "name": "float-yard",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "standalone": "npm run build && node scripts/standalone.mjs",
+    "artifact": "npm run standalone && node scripts/artifact.mjs",
     "test:browser": "node tests/browser.mjs",
     "test:range": "node tests/range.mjs"
   },

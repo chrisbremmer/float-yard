@@ -9,11 +9,11 @@ Two players, one Claude Artifact, no server. The host's page is the authority.
 - Resolves to `null` when the view can't connect. Signed-in, admitted viewers only. A viewer who came by a public link while signed out never connects.
 - There is **no** `room.peer`. Your own entry is `room.peers().find(p => p.sameTab)`. `peers()` includes you. The label is the same in named rooms and changes on reload.
 - `presence(patch)` is a whole-object, latest-value-wins mailbox. At most 4 KiB of JSON, sent about 30 times a second. Anyone admitted may use it.
-- `emit(topic)` is Editor-only unless the topic is declared `interact`, which still excludes Viewers. Never required for play. Emits and presence share about 40 sends a second, and high-rate state doesn't belong in emits.
+- `emit(topic)` is Editor-only unless opened, never for Viewers, and only 15 to 20 ms faster each way when measured. Float Yard doesn't use it.
 - Messages drop, coalesce and arrive in bursts. `join(name)` gives a private group. Names aren't secret.
-- Measured on Grudgeyard, live, two windows on one computer: 30 sends a second left, **about 14.5 arrived**. Round trip 100 to 118 ms median, 182 to 200 ms p95, longest gap 301 ms.
+- Measured live, two tabs on one Mac: calling `presence()` every frame delivers 22 to 23 updates a second, about 107 ms median and 188 ms p95 round trip. Calling it from a 33 ms timer delivered under 14. See [platform.md](platform.md).
 
-So: every packet must stand alone, carry about 70 ms of motion, and repeat everything unacknowledged.
+So: every packet must stand alone, carry well over 100 ms of motion, and repeat everything unacknowledged.
 
 ## Rules
 

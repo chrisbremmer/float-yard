@@ -17,8 +17,8 @@ export class SimNet {
   order = 0
   members = new Map() // room name -> Map(peer -> SimRoom)
   cut = new Set() // peers whose connection is down
-  constructor({ delay = 0, jitter = 0, loss = 0, rate = 14.5, irregular = 0, reorder = false, emits = false, seed = 1 } = {}) {
-    Object.assign(this, { delay, jitter, loss, rate, irregular, reorder, emits })
+  constructor({ delay = 0, jitter = 0, loss = 0, rate = 14.5, irregular = 0, reorder = false, seed = 1 } = {}) {
+    Object.assign(this, { delay, jitter, loss, rate, irregular, reorder })
     this.random = seeded(seed)
   }
   at(time, run) {
@@ -120,18 +120,9 @@ class SimRoom {
       }
     })
   }
-  async emit(topic, data) {
-    if (!this.net.emits) throw Object.assign(Error('no'), { code: 'not_permitted' })
-    const { net } = this
-    if (net.cut.has(this.peer)) return
-    const copy = JSON.parse(JSON.stringify(data))
-    for (const other of net.members.get(this.name).values()) {
-      if (net.random() * 100 < net.loss) continue
-      net.at(net.now + net.delay + net.random() * net.jitter, () => {
-        if (other.closed || net.cut.has(other.peer)) return
-        for (const fn of other.listeners.get(topic) ?? []) fn({ peer: this.peer, sameTab: other === this, topic, data: copy })
-      })
-    }
+  // Editors only on the live platform. Play must never depend on it.
+  async emit() {
+    throw Object.assign(Error('no'), { code: 'not_permitted' })
   }
   on(topic, fn) {
     if (!this.listeners.has(topic)) this.listeners.set(topic, new Set())

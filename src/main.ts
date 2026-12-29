@@ -98,18 +98,16 @@ function start() {
 }
 async function capture() {
   audio.unlock()
-  if (dragMode) {
-    start()
-    return
-  }
+  // Without pointer lock you can still drag to look. Keep trying on every
+  // click: a refusal is often just a window that wasn't in front yet.
+  if (dragMode) start()
   try {
     await view.requestPointerLock({ unadjustedMovement: true })
   } catch {
     try {
       await view.requestPointerLock()
     } catch {
-      // Chrome refuses a second lock for a moment after Esc. That isn't a
-      // browser without pointer lock, so only fall back if it never worked.
+      // Chrome also refuses for a moment after Esc.
       if (locked) {
         notify('Click again to capture the mouse')
         return
@@ -143,6 +141,8 @@ document.addEventListener('pointerlockchange', () => {
   clear()
   if (document.pointerLockElement === view) {
     locked = true
+    dragMode = false
+    view.style.cursor = ''
     start()
     help.hidden = true
   } else {
@@ -522,3 +522,6 @@ function frame(now: number) {
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
+
+// Read-only hook for the scripted live test. Compiled out of every real build.
+if (import.meta.env.VITE_RIG) Object.assign(window, { yard: () => ({ session, duel }) })
