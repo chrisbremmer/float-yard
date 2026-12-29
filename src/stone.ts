@@ -15,11 +15,16 @@ const palette = {
 function field(n: number, random: () => number) {
   const samples = Float32Array.from({ length: n * n }, random)
   return (u: number, v: number) => {
-    const x = u * n, y = v * n
-    const ix = Math.floor(x), iy = Math.floor(y)
-    const fx = x - ix, fy = y - iy
-    const left = (ix + n) % n, right = (left + 1) % n
-    const top = ((iy + n) % n) * n, bottom = (top + n) % (n * n)
+    const x = u * n,
+      y = v * n
+    const ix = Math.floor(x),
+      iy = Math.floor(y)
+    const fx = x - ix,
+      fy = y - iy
+    const left = (ix + n) % n,
+      right = (left + 1) % n
+    const top = ((iy + n) % n) * n,
+      bottom = (top + n) % (n * n)
     const a = samples[top + left] * (1 - fx) + samples[top + right] * fx
     const b = samples[bottom + left] * (1 - fx) + samples[bottom + right] * fx
     return a * (1 - fy) + b * fy
@@ -30,7 +35,7 @@ function paint(surface: Surface, seed: number): CanvasTexture {
   const canvas = document.createElement('canvas')
   const wall = surface === 'wall'
   const sand = surface === 'floor'
-  const size = (wall || surface === 'top') ? 160 : 320
+  const size = wall || surface === 'top' ? 160 : 320
   canvas.width = canvas.height = size
   const ctx = canvas.getContext('2d')!
   const pixels = ctx.createImageData(size, size)
@@ -39,23 +44,28 @@ function paint(surface: Surface, seed: number): CanvasTexture {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
     return seed / 2147483648 - 1
   }
-  const cloud = field(8, random), stain = field(23, random)
-  const pebble = field(size / 4, random), grain = field(size / 2, random)
-  const mineral = field(size / 3 | 0, random)
+  const cloud = field(8, random),
+    stain = field(23, random)
+  const pebble = field(size / 4, random),
+    grain = field(size / 2, random)
+  const mineral = field((size / 3) | 0, random)
   const blocks = field(10, random)
 
   for (let y = 0; y < size; ++y) {
     for (let x = 0; x < size; ++x) {
-      const u = (x + 0.5) / size, v = (y + 0.5) / size
-      const fine = grain(u, v), coarse = pebble(u, v), hue = mineral(u, v)
+      const u = (x + 0.5) / size,
+        v = (y + 0.5) / size
+      const fine = grain(u, v),
+        coarse = pebble(u, v),
+        hue = mineral(u, v)
       const fleck = random()
       // Light and shade on grit, plus irregular patches of ochre and pale quartz.
       const glint = grain(u - 1 / size, v - 1 / size) - fine
-      let tone = cloud(u, v) * 8 + stain(u, v) * 13 + coarse * 14
-        + fine * 17 + fleck * 14 + glint * 8 + hue * 10
+      let tone =
+        cloud(u, v) * 8 + stain(u, v) * 13 + coarse * 14 + fine * 17 + fleck * 14 + glint * 8 + hue * 10
       let warmth = hue * 8 - coarse * 4 + fleck * 2
       if (sand || surface === 'ramp') {
-        tone *= sand ? 0.91 : 0.82
+        tone *= 0.82
         warmth *= sand ? 0.64 : 0.33
       }
       if (wall) {

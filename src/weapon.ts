@@ -8,25 +8,28 @@ type Ring = [number, number, number, number, number, number?]
 // contact darkening, fabric folds and color blocking separately.
 function grain() {
   let state = 1705
-  const unit = () => ((state = Math.imul(state, 1664525) + 1013904223 >>> 0) / 4294967296) - 0.5
+  const unit = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296 - 0.5
   const side = 128
   const pixels = new Uint8Array(side * side * 4)
-  const layers = [8, 16, 32, 64, 128].map(n => {
-    const values = Float32Array.from({length: n*n}, unit)
-    return (x: number,y: number) => {
-      const u = x * n / side, v = y * n / side
-      const i = Math.floor(u), j = Math.floor(v)
-      const row = (k: number) => values[k*n+i]*(1-u+i)+values[k*n+(i+1)%n]*(u-i)
-      return row(j)*(1-v+j)+row((j+1)%n)*(v-j)
+  const layers = [8, 16, 32, 64, 128].map((n) => {
+    const values = Float32Array.from({ length: n * n }, unit)
+    return (x: number, y: number) => {
+      const u = (x * n) / side,
+        v = (y * n) / side
+      const i = Math.floor(u),
+        j = Math.floor(v)
+      const row = (k: number) => values[k * n + i] * (1 - u + i) + values[k * n + ((i + 1) % n)] * (u - i)
+      return row(j) * (1 - v + j) + row((j + 1) % n) * (v - j)
     }
   })
-  for (let i=0; i<side*side; i++) {
-    const x=i%side, y=i>>7
-    const lum = 190 + layers.reduce((v,f,k) => v + f(x,y)*[55,79,87,76,42][k],0)
-    for (let c=0; c<3; c++) pixels[i*4+c] = Math.min(255,lum+unit()*8)
-    pixels[i*4+3] = 255
+  for (let i = 0; i < side * side; i++) {
+    const x = i % side,
+      y = i >> 7
+    const lum = 190 + layers.reduce((v, f, k) => v + f(x, y) * [52, 73, 74, 60, 34][k], 0)
+    for (let c = 0; c < 3; c++) pixels[i * 4 + c] = Math.min(255, lum + unit() * 8)
+    pixels[i * 4 + 3] = 255
   }
-  const texture = new THREE.DataTexture(pixels,side,side)
+  const texture = new THREE.DataTexture(pixels, side, side)
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping
   texture.magFilter = texture.minFilter = THREE.LinearFilter
   texture.needsUpdate = true
@@ -35,146 +38,349 @@ function grain() {
 
 export function createWeapon(): THREE.Group {
   // Model coordinates below are millimeters, +Y down, +Z toward the muzzle.
-  const vertices: number[] = [], colors: number[] = [], uv: number[] = []
-  function quad(a: Point,b: Point,c: Point,d: Point, hex: number, l=1, r=l) {
+  const vertices: number[] = [],
+    colors: number[] = [],
+    uv: number[] = []
+  function quad(a: Point, b: Point, c: Point, d: Point, hex: number, l = 1, r = l) {
     const color = new THREE.Color(hex).multiplyScalar(1.36)
-    const ab = b.map((v,i) => v-a[i]), ac = c.map((v,i) => v-a[i])
+    const ab = b.map((v, i) => v - a[i]),
+      ac = c.map((v, i) => v - a[i])
     const normal = new THREE.Vector3(...ab).cross(new THREE.Vector3(...ac))
-    const largest = Math.max(Math.abs(normal.x),Math.abs(normal.y),Math.abs(normal.z))
-    for (const p of [a,b,c,a,c,d]) {
-      const intensity = p===b || p===c ? r : l
-      colors.push(color.r*intensity,color.g*intensity,color.b*intensity)
-      vertices.push(p[0]/1000,-p[1]/1000,-p[2]/1000)
-      uv.push((largest===Math.abs(normal.x)?p[1]:p[0])/187,
-              (largest===Math.abs(normal.z)?p[1]:p[2])/187)
+    const largest = Math.max(Math.abs(normal.x), Math.abs(normal.y), Math.abs(normal.z))
+    for (const p of [a, b, c, a, c, d]) {
+      const intensity = p === b || p === c ? r : l
+      colors.push(color.r * intensity, color.g * intensity, color.b * intensity)
+      vertices.push(p[0] / 1000, -p[1] / 1000, -p[2] / 1000)
+      uv.push(
+        (largest === Math.abs(normal.x) ? p[1] : p[0]) / 187,
+        (largest === Math.abs(normal.z) ? p[1] : p[2]) / 187,
+      )
     }
   }
-  function bridge(a: Point[],b: Point[],palette: number[], l=1,r=l) {
-    for(let i=0;i<a.length;i++){
-      const j=(i+1)%a.length
-      quad(a[i],b[i],b[j],a[j],palette[i%palette.length],l,r)
+  function bridge(a: Point[], b: Point[], palette: number[], l = 1, r = l) {
+    for (let i = 0; i < a.length; i++) {
+      const j = (i + 1) % a.length
+      quad(a[i], b[i], b[j], a[j], palette[i % palette.length], l, r)
     }
   }
-  function cap(a: Point[],hex: number) {
-    for(let i=2;i<a.length;i++) quad(a[0],a[i-1],a[i],a[0],hex)
+  function cap(a: Point[], hex: number) {
+    for (let i = 2; i < a.length; i++) quad(a[0], a[i - 1], a[i], a[0], hex)
   }
   // Extrude a faceted profile through (X, top Y, depth, width, height, shade).
-  function shell(profile: Profile,rings: Ring[],palette: number[],end: number) {
+  function shell(profile: Profile, rings: Ring[], palette: number[], end: number) {
     let previous: Point[] = []
-    rings.forEach(([x,y,z,w,h,s],i) => {
-      const rim = profile.map(([u,v]): Point => [x+w*u,y+h*v,z])
-      if(i) bridge(previous,rim,palette,rings[i-1][5],s)
-      else cap(rim,end)
+    rings.forEach(([x, y, z, w, h, s], i) => {
+      const rim = profile.map(([u, v]): Point => [x + w * u, y + h * v, z])
+      if (i) bridge(previous, rim, palette, rings[i - 1][5], s)
+      else cap(rim, end)
       previous = rim
     })
-    cap(previous,end)
+    cap(previous, end)
   }
   const bevel: Profile = [
-    [-.35,0],[.35,0],[.39,.025],[.49,.20],[.5,.23],[.5,.83],[.38,1],
-    [-.38,1],[-.5,.83],[-.5,.23],[-.49,.20],[-.39,.025],
+    [-0.35, 0],
+    [0.35, 0],
+    [0.39, 0.025],
+    [0.49, 0.2],
+    [0.5, 0.23],
+    [0.5, 0.83],
+    [0.38, 1],
+    [-0.38, 1],
+    [-0.5, 0.83],
+    [-0.5, 0.23],
+    [-0.49, 0.2],
+    [-0.39, 0.025],
   ]
-  const steel = [0x484347,0x585256,0x373334,0x2a2728,0x282526,0x1c1a19,
-    0x100f10,0x191818,0x282526,0x4b4647,0x433f41,0x71686a]
-  const oval: Profile = Array.from({length:12},(_,i) => {
-    const t=i*Math.PI/6-Math.PI/2-Math.PI/12
-    return [Math.cos(t)/2,.5+Math.sin(t)/2]
+  const steel = [
+    0x484347, 0x585256, 0x373334, 0x2a2728, 0x282526, 0x1c1a19, 0x100f10, 0x191818, 0x282526, 0x4b4647,
+    0x433f41, 0x71686a,
+  ]
+  const oval: Profile = Array.from({ length: 12 }, (_, i) => {
+    const t = (i * Math.PI) / 6 - Math.PI / 2 - Math.PI / 12
+    return [Math.cos(t) / 2, 0.5 + Math.sin(t) / 2]
   })
-  const gunmetal = [0x514b4d,0x39363a,0x2f2c2c,0x242222,0x211f21,0x151314,
-    0x100e0e,0x151415,0x1e1c1f,0x302e30,0x413e42,0x565055]
+  const gunmetal = [
+    0x514b4d, 0x39363a, 0x2f2c2c, 0x242222, 0x211f21, 0x151314, 0x100e0e, 0x151415, 0x1e1c1f, 0x302e30,
+    0x413e42, 0x565055,
+  ]
   // Barrel and muzzle collar
-  shell(oval,[[141,158,1260,34,34],[154,151,930,45,45]],gunmetal,0x302e31)
-  shell(oval,[[141,155,1240,41,41,.45],[142,154,1210,43,43,1],
-    [143,154,1198,43,43,.4],[143,155,1193,40,40,.35]],gunmetal,0x201e20)
+  shell(
+    oval,
+    [
+      [141, 158, 1260, 34, 34],
+      [154, 151, 930, 45, 45],
+    ],
+    gunmetal,
+    0x302e31,
+  )
+  shell(
+    oval,
+    [
+      [141, 155, 1240, 41, 41, 0.45],
+      [142, 154, 1210, 43, 43, 1],
+      [143, 154, 1198, 43, 43, 0.4],
+      [143, 155, 1193, 40, 40, 0.35],
+    ],
+    gunmetal,
+    0x201e20,
+  )
 
   // Ribbed olive handguard
-  const olive = [0x716747,0x776b49,0x4c452f,0x393727,0x373122,0x221f16,
-    0x131109,0x211d11,0x3d3726,0x50492f,0x585137,0x857958]
-  const guards: Ring[] = [[154,128,973,84,108,.5],[154,124,949,88,112,1]]
-  for(let i=0;i<7;i++) {
-    for(const [phase,amount,shade] of [[0,0,.55],[.13,1,1.3],[.64,1,.95],[.81,0,.65]]) {
-      const t=(i+phase)/7
-      guards.push([154+3*t,126-19*t-2*amount,946-349*t,84-20*t+4*amount,108-8*t,shade])
+  const olive = [
+    0x716747, 0x776b49, 0x4c452f, 0x393727, 0x373122, 0x221f16, 0x131109, 0x211d11, 0x3d3726, 0x50492f,
+    0x585137, 0x857958,
+  ]
+  const guards: Ring[] = [
+    [154, 128, 973, 84, 108, 0.5],
+    [154, 124, 949, 88, 112, 1],
+  ]
+  for (let i = 0; i < 7; i++) {
+    for (const [phase, amount, shade] of [
+      [0, 0, 0.55],
+      [0.13, 1, 1.3],
+      [0.64, 1, 0.95],
+      [0.81, 0, 0.65],
+    ]) {
+      const t = (i + phase) / 7
+      guards.push([
+        154 + 3 * t,
+        126 - 19 * t - 2 * amount,
+        946 - 349 * t,
+        84 - 20 * t + 4 * amount,
+        108 - 8 * t,
+        shade,
+      ])
     }
   }
-  guards.push([157,106,597,65,98,.7],[157,103,582,68,101,1.35],[157,104,574,68,101,.72])
-  shell(bevel,guards,olive,0x14130e)
+  guards.push([157, 106, 597, 65, 98, 0.7], [157, 103, 582, 68, 101, 1.35], [157, 104, 574, 68, 101, 0.72])
+  shell(bevel, guards, olive, 0x14130e)
   // Receiver, rear cover, lower body and magazine
-  shell(bevel,[[157,110,580,49,129,.5],[160,105,432,51,129,1],
-    [164,101,283,56,127,1],[164,101,280,56,127,1.5],[164,102,278,55,126,.85]],steel,0x191616)
-  shell(bevel,[[164,110,280,49,104],[165,110,130,49,104]],steel,0x292625)
-  shell(bevel,[[156,131,580,66,51,.4],[156,128,507,62,52]],gunmetal,0x292729)
-  shell(bevel,[[155,157,549,67,100],[155,160,459,67,116]],steel,0x201f20)
-  shell(bevel,[[157,200,538,55,178],[157,200,469,55,176]],gunmetal,0x1e1b1a)
-  const strip: Profile = [[-.44,0],[.44,0],[.5,.04],[.5,.96],[.44,1],[-.44,1],[-.5,.96],[-.5,.04]]
-  const flat = [0x4e484a,0x595253,0x272529,0x191719,0x181517,0x1d1c1c,0x282628,0x625d60]
-  shell(strip,[[119,158,504,9,120],[119,158,424,9,120]],flat,0x373336)
-  shell(strip,[[135,160,377,9,10,.55],[132,157,370,11,12,1.1],[132,157,333,11,12],[135,160,328,9,10,.48]],
-    [0x81443a,0xa55d4e,0x40221a,0x44231f,0x361c17,0x5b2d27,0x5e2e24,0x9b635a],0x4d2a24)
-  function rivet(x:number,y:number,z:number,r: number) {
-    const disc=(depth:number,scale:number):Point[]=>oval.map(([u,v])=>[depth,y+(v-.5)*scale,z+u*scale])
-    const face=disc(x-2,r*1.5)
-    bridge(disc(x,2*r),face,gunmetal)
-    cap(face,0x383437)
+  shell(
+    bevel,
+    [
+      [157, 110, 580, 49, 129, 0.5],
+      [160, 105, 432, 51, 129, 1],
+      [164, 101, 283, 56, 127, 1],
+      [164, 101, 280, 56, 127, 1.5],
+      [164, 102, 278, 55, 126, 0.85],
+    ],
+    steel,
+    0x191616,
+  )
+  shell(
+    bevel,
+    [
+      [164, 110, 280, 49, 104],
+      [165, 110, 130, 49, 104],
+    ],
+    steel,
+    0x292625,
+  )
+  shell(
+    bevel,
+    [
+      [156, 131, 580, 66, 51, 0.4],
+      [156, 128, 507, 62, 52],
+    ],
+    gunmetal,
+    0x292729,
+  )
+  shell(
+    bevel,
+    [
+      [155, 157, 549, 67, 100],
+      [155, 160, 459, 67, 116],
+    ],
+    steel,
+    0x201f20,
+  )
+  shell(
+    bevel,
+    [
+      [157, 200, 538, 55, 178],
+      [157, 200, 469, 55, 176],
+    ],
+    gunmetal,
+    0x1e1b1a,
+  )
+  const strip: Profile = [
+    [-0.44, 0],
+    [0.44, 0],
+    [0.5, 0.04],
+    [0.5, 0.96],
+    [0.44, 1],
+    [-0.44, 1],
+    [-0.5, 0.96],
+    [-0.5, 0.04],
+  ]
+  const flat = [0x4e484a, 0x595253, 0x272529, 0x191719, 0x181517, 0x1d1c1c, 0x282628, 0x625d60]
+  shell(
+    strip,
+    [
+      [119, 158, 504, 9, 120],
+      [119, 158, 424, 9, 120],
+    ],
+    flat,
+    0x373336,
+  )
+  shell(
+    strip,
+    [
+      [135, 160, 377, 9, 10, 0.55],
+      [132, 157, 370, 11, 12, 1.1],
+      [132, 157, 333, 11, 12],
+      [135, 160, 328, 9, 10, 0.48],
+    ],
+    [0x81443a, 0xa55d4e, 0x40221a, 0x44231f, 0x361c17, 0x5b2d27, 0x5e2e24, 0x9b635a],
+    0x4d2a24,
+  )
+  function rivet(x: number, y: number, z: number, r: number) {
+    const disc = (depth: number, scale: number): Point[] =>
+      oval.map(([u, v]) => [depth, y + (v - 0.5) * scale, z + u * scale])
+    const face = disc(x - 2, r * 1.5)
+    bridge(disc(x, 2 * r), face, gunmetal)
+    cap(face, 0x383437)
   }
-  rivet(114.6,183,427,5)
-  rivet(114.6,214,431,6)
-  rivet(135.6,148,294,5)
+  rivet(114.6, 183, 427, 5)
+  rivet(114.6, 214, 431, 6)
+  rivet(135.6, 148, 294, 5)
 
   // Open twin-guard irons, with separate front post
-  function sight(x:number,y:number,z:number,w:number,front:boolean) {
-    if(front) shell(strip, [[x,y+53,z+27,w-2,25],[x,y+53,z-2,w-2,25]],flat,0x242021)
-    const mount: Ring[] = [[x,y+30,z+29,w,32,.6],[x,y+30,z+15,w,32],
-      [x,y+37,z,w,26],[x,y+39,z-3,w,24,.7]]
-    shell(strip,mount,flat,0x211e20)
-    const plate = (offset:number,top:number,width:number) => {
-      shell(strip,[[x+offset,y+top,z+27,width,32-top],
-        [x+offset,y+top,z+15,width,32-top]],flat,0x211e20)
+  function sight(x: number, y: number, z: number, w: number, front: boolean) {
+    if (front)
+      shell(
+        strip,
+        [
+          [x, y + 53, z + 27, w - 2, 25],
+          [x, y + 53, z - 2, w - 2, 25],
+        ],
+        flat,
+        0x242021,
+      )
+    const mount: Ring[] = [
+      [x, y + 30, z + 29, w, 32, 0.6],
+      [x, y + 30, z + 15, w, 32],
+      [x, y + 37, z, w, 26],
+      [x, y + 39, z - 3, w, 24, 0.7],
+    ]
+    shell(strip, mount, flat, 0x211e20)
+    const plate = (offset: number, top: number, width: number) => {
+      shell(
+        strip,
+        [
+          [x + offset, y + top, z + 27, width, 32 - top],
+          [x + offset, y + top, z + 15, width, 32 - top],
+        ],
+        flat,
+        0x211e20,
+      )
     }
-    plate(0,front?17:11,w)
-    for(const sign of [-1,1]) plate(sign*w*.37,0,w*.26)
-    if(front) plate(0,13,3)
+    plate(0, front ? 17 : 11, w)
+    for (const sign of [-1, 1]) plate(sign * w * 0.37, 0, w * 0.26)
+    if (front) plate(0, 13, 3)
   }
-  sight(154,55,934,28,true)
-  sight(162,49,322,29,false)
+  sight(154, 55, 934, 28, true)
+  sight(162, 49, 322, 29, false)
 
   // Support hand. Loft cross sections along the arm, shaping cuff, wrist and palm.
-  const skin = [0xe6a675,0xedaf83,0xdaa27a,0xbc855e,0x8e5a40,0x774835,
-    0x66402e,0x804d35,0xb57d58,0xdb966a,0xe5a172,0xe6a675]
-  const glove = [0x2c2726,0x2b2828,0x242121,0x161313,0x131112,0x121111,
-    0x100f10,0x111011,0x161413,0x1d1b1a,0x24201f,0x272325]
-  const cloth = [0x5f5937,0x554f33,0x4a442e,0x3f3b28,0x342f21,0x292519,
-    0x242115,0x282515,0x34321d,0x414027,0x545334,0x68603c]
-  function arm(rings: Ring[],palette: number[]) {
+  const skin = [
+    0xe6a675, 0xedaf83, 0xdaa27a, 0xbc855e, 0x8e5a40, 0x774835, 0x66402e, 0x804d35, 0xb57d58, 0xdb966a,
+    0xe5a172, 0xe6a675,
+  ]
+  const glove = [
+    0x2c2726, 0x2b2828, 0x242121, 0x161313, 0x131112, 0x121111, 0x100f10, 0x111011, 0x161413, 0x1d1b1a,
+    0x24201f, 0x272325,
+  ]
+  const cloth = [
+    0x5f5937, 0x554f33, 0x4a442e, 0x3f3b28, 0x342f21, 0x292519, 0x242115, 0x282515, 0x34321d, 0x414027,
+    0x545334, 0x68603c,
+  ]
+  function arm(rings: Ring[], palette: number[]) {
     let prev: Point[] = []
-    rings.forEach(([x,y,z,w,h,s],i)=>{
-      const rim=oval.map(([u,v]):Point=>[x+.86*w*u-.36*h*(v-.5),y+.51*w*u+.61*h*(v-.5),z+.71*h*(v-.5)])
-      if(i)bridge(prev,rim,palette,rings[i-1][5],s)
-      else cap(rim,palette[1])
-      prev=rim
+    rings.forEach(([x, y, z, w, h, s], i) => {
+      const rim = oval.map(([u, v]): Point => [
+        x + 0.86 * w * u - 0.36 * h * (v - 0.5),
+        y + 0.51 * w * u + 0.61 * h * (v - 0.5),
+        z + 0.71 * h * (v - 0.5),
+      ])
+      if (i) bridge(prev, rim, palette, rings[i - 1][5], s)
+      else cap(rim, palette[1])
+      prev = rim
     })
-    cap(prev,palette[4])
+    cap(prev, palette[4])
   }
-  arm([[-25,345,413,132,116,.65],[19,285,467,122,100,1],[44,256,506,112,94,.72],
-    [45,255,506,111,94,.4],[49,250,512,116,98,1.2],[64,233,551,100,91,.98],
-    [66,233,552,96,89,.8]],cloth)
-  arm([[64,240,544,85,80,.75],[80,219,591,78,76],[94,213,609,70,67,.73]],skin)
-  arm([[96,229,593,91,93,.45],[96,226,595,98,95],[96,217,609,96,92,.9],
-    [96,216,611,93,91,.52],[96,213,617,99,95,1.15],[104,201,669,109,110],
-    [115,190,702,88,80,.8],[136,184,729,64,58,.65]],glove)
-  shell(oval,[[86,164,650,32,50],[92,154,722,34,42],[98,143,770,26,33],
-    [106,146,783,17,25]],skin,0xa16e50)
-  for(let i=0;i<4;i++){
-    const z=660+i*30
-    shell(oval,[[165,163,z,83,51],[165,162,z+25,85,54]],glove,0x1e1d1e)
-    shell(oval,[[192,145,z,28,40],[192,145,z+24,28,40]],skin,0x895336)
+  arm(
+    [
+      [-25, 345, 413, 132, 116, 0.65],
+      [19, 285, 467, 122, 100, 1],
+      [44, 256, 506, 112, 94, 0.72],
+      [45, 255, 506, 111, 94, 0.4],
+      [49, 250, 512, 116, 98, 1.2],
+      [64, 233, 551, 100, 91, 0.98],
+      [66, 233, 552, 96, 89, 0.8],
+    ],
+    cloth,
+  )
+  arm(
+    [
+      [64, 240, 544, 85, 80, 0.75],
+      [80, 219, 591, 78, 76],
+      [94, 213, 609, 70, 67, 0.73],
+    ],
+    skin,
+  )
+  arm(
+    [
+      [96, 229, 593, 91, 93, 0.45],
+      [96, 226, 595, 98, 95],
+      [96, 217, 609, 96, 92, 0.9],
+      [96, 216, 611, 93, 91, 0.52],
+      [96, 213, 617, 99, 95, 1.15],
+      [104, 201, 669, 109, 110],
+      [115, 190, 702, 88, 80, 0.8],
+      [136, 184, 729, 64, 58, 0.65],
+    ],
+    glove,
+  )
+  shell(
+    oval,
+    [
+      [86, 164, 650, 32, 50],
+      [92, 154, 722, 34, 42],
+      [98, 143, 770, 26, 33],
+      [106, 146, 783, 17, 25],
+    ],
+    skin,
+    0xa16e50,
+  )
+  for (let i = 0; i < 4; i++) {
+    const z = 660 + i * 30
+    shell(
+      oval,
+      [
+        [165, 163, z, 83, 51],
+        [165, 162, z + 25, 85, 54],
+      ],
+      glove,
+      0x1e1d1e,
+    )
+    shell(
+      oval,
+      [
+        [192, 145, z, 28, 40],
+        [192, 145, z + 24, 28, 40],
+      ],
+      skin,
+      0x895336,
+    )
   }
 
   const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3))
-  geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3))
-  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2))
-  const material = new THREE.MeshBasicMaterial({vertexColors:true,map:grain(),side:THREE.DoubleSide})
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3))
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  const material = new THREE.MeshBasicMaterial({ vertexColors: true, map: grain(), side: THREE.DoubleSide })
   const group = new THREE.Group()
-  group.add(new THREE.Mesh(geometry,material))
+  group.add(new THREE.Mesh(geometry, material))
   return group
 }
