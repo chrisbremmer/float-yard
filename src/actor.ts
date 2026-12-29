@@ -158,6 +158,7 @@ function upperBody() {
   }
   p.box([-0.039, 0.317, 0], [0.064, 0.2, 0.27], canvas, -0.26)
 
+  const headStart = p.positions.length / 9
   // Jaw, nose, ears and the brim of a dark patrol cap.
   p.segment([0.177, 0.454, 0], [0.24, 0.571, 0], 0.079, 0x70462f)
   p.profile(
@@ -209,6 +210,7 @@ function upperBody() {
   )
   p.box([0.345, 0.63, 0], [0.093, 0.018, 0.163], seam, -0.1)
 
+  const headEnd = p.positions.length / 9
   // Far arm, near arm and fingerless gloves.
   for (const s of [-1, 1]) {
     const shoulder: Point = [0.121, 0.422, s * 0.189]
@@ -230,6 +232,7 @@ function upperBody() {
     for (let i = 0; i < 3; i++)
       p.box([hand[0] + 0.019 * i, 0.446, hand[2] + 0.029], [0.015, 0.029, 0.016], skin)
   }
+  const rifleStart = p.positions.length / 9
   // Stock, receiver, magazine, front sight and barrel.
   p.box([0.307, 0.464, 0.09], [0.25, 0.064, 0.044], iron, 0.053)
   p.box([0.51, 0.477, 0.09], [0.217, 0.071, 0.056], iron)
@@ -242,7 +245,7 @@ function upperBody() {
   p.box([0.8, 0.476, 0.09], [0.298, 0.021, 0.02], seam)
   p.box([0.754, 0.494, 0.09], [0.016, 0.057, 0.015], iron)
   p.box([0.933, 0.476, 0.09], [0.047, 0.028, 0.028], seam)
-  return p
+  return {p,headStart,headEnd,rifleStart}
 }
 
 function legPieces(side: number) {
@@ -323,7 +326,14 @@ function legPieces(side: number) {
 export function createActor() {
   const group = new THREE.Group()
   const m = new THREE.MeshBasicMaterial({ map: clothGrain(), vertexColors: true })
-  const torso = upperBody().build(m)
+  const {p,headStart,headEnd,rifleStart} = upperBody()
+  const torso = p.build(m)
+  // Use the animated triangles themselves, ignoring the decorative rifle.
+  function region(mesh:THREE.Object3D,face:number){
+    if(mesh!==torso)return 'limb'
+    if(face>=rifleStart)return 'ignore'
+    return face>=headStart&&face<headEnd?'head':'body'
+  }
   group.add(torso)
   const legs = [-1, 1].map((s) => {
     const [thigh, shin, boot] = legPieces(s).map((p) => p.build(m))
@@ -362,5 +372,5 @@ export function createActor() {
     }
   }
   pose(0, 1)
-  return { group, pose }
+  return { group, pose, region }
 }

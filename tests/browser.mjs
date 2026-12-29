@@ -37,7 +37,7 @@ try {
   await page.waitForTimeout(490)
   await page.keyboard.up('Space')
   await snap('jump')
-  await page.keyboard.press('r')
+  await page.keyboard.press('Backspace')
   await page.setViewportSize(opening)
   await page.waitForTimeout(250)
   const reset = await snap('reset')

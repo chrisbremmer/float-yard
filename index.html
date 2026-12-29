@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <link rel="icon" href="data:," />
-    <title>Float Yard · Click to explore · H for controls</title>
+    <title>Float Yard · Single-player range · H for controls</title>
     <style>
       * {
         box-sizing: border-box;
@@ -27,12 +27,13 @@
       }
       aside {
         position: fixed;
-        top: 20%;
+        top: 50%;
         left: 50%;
-        transform: translateX(-50%);
+        transform: translate(-50%,-50%);
         padding: 1.5em;
         background: #15130fef;
-        line-height: 1.8;
+        line-height: 1.55;
+        font-size: min(17px, 2.9vw, 3vh);
         border: 1px solid #aa8844;
         white-space: pre;
         cursor: pointer;
@@ -40,19 +41,26 @@
     </style>
   </head>
   <body>
-    <canvas id="view" aria-label="Float Yard. Click to explore. Press H for controls."></canvas
+    <canvas id="view" aria-label="Float Yard. Single-player range. Press H for controls."></canvas
     ><canvas id="hud"></canvas>
     <!-- prettier-ignore -->
-    <aside hidden><b>NIGHT WHARF / FLOAT YARD</b>
+    <aside hidden><b>NIGHT WHARF    /    RIFLE RANGE</b>
 
-Click        Capture mouse
-W A S D      Move
-Space        Jump
-C            Crouch
-Shift        Walk
-R            Reset scene
-Esc          Release mouse
-H            Toggle help</aside>
+Click             Capture mouse
+Left button / F   Fire · hold for auto
+R                 Reload
+W A S D · Shift    Move · walk
+Space · C / Ctrl  Jump · crouch
+G                 Gravity 400 / 700 / 800
+B                 Auto-hop / manual
+T                 Show or hide fixed targets
+[ ]               Mouse sensitivity
+M · − / +         Mute · volume
+Backspace         Reset range
+Esc · H           Release mouse · help
+
+<b>Stop to tap. Pull down through bursts.</b>
+Press H to return</aside>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

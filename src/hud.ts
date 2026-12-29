@@ -1,3 +1,7 @@
+import type {Player} from './move'
+import type {Rifle} from './rifle'
+import type {Target} from './range'
+
 const canvas = document.querySelector<HTMLCanvasElement>('#hud')!
 const c = canvas.getContext('2d')!
 // Chiselled LCD segments in the 1448x1086 artboard coordinate system.
@@ -48,7 +52,9 @@ export function resizeHUD() {
   canvas.width = innerWidth * devicePixelRatio
   canvas.height = innerHeight * devicePixelRatio
 }
-export function drawHUD(time: number, yaw: number, active: boolean, dragMode: boolean) {
+export const newScore=()=>({hits:0,kills:0,heads:0,lastHit:-100,lastKill:-100,head:false,notice:'',until:-1})
+export function drawHUD(time:number,p:Player,active:boolean,dragMode:boolean,gun:Rifle,targets:Target[],stats:ReturnType<typeof newScore>) {
+  const yaw=p.yaw
   c.resetTransform()
   c.clearRect(0, 0, canvas.width, canvas.height)
   const scale = Math.min(canvas.height / 1086, canvas.width / 1050)
@@ -65,24 +71,21 @@ export function drawHUD(time: number, yaw: number, active: boolean, dragMode: bo
   c.arc(100, 100, 92, -2.31, -0.76)
   c.fill()
   c.fillStyle = '#8ef870'
-  for (const [x, y] of [
-    [-63, 20],
-    [45, -26],
-  ]) {
+  c.fillRect(98,98,4,4)
+  for(const target of targets){
+    if(!target.mesh.visible||target.hp<=0)continue
+    const x=target.mesh.position.x-p.x, y=target.mesh.position.z-p.z
+    const radius=Math.min(3.6,86/Math.hypot(x,y))
     c.beginPath()
-    c.arc(
-      100 + x * Math.cos(yaw) - y * Math.sin(yaw),
-      100 + y * Math.cos(yaw) + x * Math.sin(yaw),
-      2.1,
-      0,
-      2 * Math.PI,
-    )
+    c.arc(100+(x*Math.cos(yaw)-y*Math.sin(yaw))*radius,
+      100+(y*Math.cos(yaw)+x*Math.sin(yaw))*radius,2.8,0,2*Math.PI)
     c.fill()
   }
-  c.fillStyle = '#a2ff43'
-  for (const i of [-1, 1]) {
-    c.fillRect(w / 2 - 1.5, h / 2 + i * 14 - 5.5, 3, 11)
-    c.fillRect(w / 2 + i * 14 - 5.5, h / 2 - 1.5, 11, 3)
+  const gap=14+Math.min(43,gun.spread(p)*425)+gun.kick*7
+  c.fillStyle = time-stats.lastHit<.1?'#fff4b0':'#a2ff43'
+  if(gun.reloadAge<0)for (const i of [-1, 1]) {
+    c.fillRect(w / 2 - 1.5, h / 2 + i * gap - 5.5, 3, 11)
+    c.fillRect(w / 2 + i * gap - 5.5, h / 2 - 1.5, 11, 3)
   }
   c.shadowColor = '#4e281488'
   c.shadowBlur = 2
@@ -100,14 +103,26 @@ export function drawHUD(time: number, yaw: number, active: boolean, dragMode: bo
   c.restore()
   number('100', 76, h - 55)
   number('80', 284, h - 55)
-  const seconds = 146 - (Math.floor(time) % 147)
+  const seconds = Math.floor(time)%6000
   number(Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0'), w / 2 - 33, h - 55)
-  number('22', w - 169, h - 57)
+  if(gun.ammo<=5)c.fillStyle='#ff9060'
+  number(String(gun.ammo).padStart(2,'0'), w - 169, h - 57)
   c.fillRect(w - 112, h - 57, 3, 28)
-  number('72', w - 63, h - 57)
+  c.font='bold 38px monospace'
+  c.fillText('∞',w-57,h-33)
   c.font = 'bold 20px monospace'
   c.fillStyle = '#ffe97e'
-  if (time < 8) c.fillText('[Night Wharf] Gravity 400', 24, h - 113)
-  if (dragMode && time < 8) c.fillText('Drag to look', 24, h - 142)
-  if (active && time < 5) c.fillText('WASD move   SPACE jump   R reset   H help', 24, h - 85)
+  if(time<stats.until)c.fillText(stats.notice,24,h-113)
+  else if(time<8)c.fillText('[Night Wharf] Gravity '+p.gravity,24,h-113)
+  if(!active)c.fillText('Click to train   ·   H controls',24,h-82)
+  else if(time<6)c.fillText('Fire   R reload   G gravity   H controls',24,h-82)
+  if (dragMode && time < 8) c.fillText('Drag to look  ·  F to fire', 24, h - 142)
+  c.textAlign='right'
+  if(gun.fired)c.fillText(stats.kills+' down    '+stats.heads+' HS    '+Math.round(stats.hits/gun.fired*100)+'%',w-24,42)
+  if(time-stats.lastKill<1.5)c.fillText(stats.head?'HEADSHOT':'TARGET DOWN',w-24,76)
+  if(gun.reloadAge>=0){
+    c.fillText('RELOADING',w-26,h-89)
+    c.fillRect(w-168,h-81,142*gun.reloadFraction,3)
+  }else if(!gun.ammo)c.fillText('R   RELOAD',w-26,h-89)
+  c.textAlign='left'
 }
