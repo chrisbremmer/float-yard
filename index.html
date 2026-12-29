@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Float Yard · Click to explore · H for controls</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#100f0c;overflow:hidden;color:#ffdb79;font:16px monospace}
+canvas{position:absolute;width:100%;height:100%;inset:0}#hud{pointer-events:none}
+aside{position:fixed;top:20%;left:50%;transform:translateX(-50%);padding:1.5em;background:#15130fef;line-height:1.8;border:1px solid #aa8844;white-space:pre}
+</style>
+</head>
+<body><canvas id="view" aria-label="Float Yard. Click to explore. Press H for controls."></canvas><canvas id="hud"></canvas>
+<aside hidden><b>NIGHT WHARF   /   FLOAT YARD</b>
+
+Click          Capture mouse
+W A S D        Move
+Space          Jump
+C              Crouch
+Shift          Walk
+R              Reset scene
+Esc            Release mouse
+H              Toggle help</aside>
+<script type="module" src="/src/main.ts"></script></body></html>

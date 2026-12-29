@@ -17,7 +17,7 @@ function shadows(){
     ctx.beginPath();ctx.moveTo(l,k);ctx.lineTo(r,k);ctx.lineTo(r+a,k+d)
     if(!b.ramp)ctx.lineTo(r+a,f+d)
     ctx.lineTo(b.ramp?r:l+a,b.ramp?f:f+d);ctx.lineTo(l,f);ctx.closePath()
-    ctx.fillStyle='#403d3b';ctx.fill()
+    ctx.fillStyle='#504a4b';ctx.fill()
   }
   ctx.resetTransform();ctx.filter='blur(1.15px)';ctx.drawImage(c,0,0)
   const map=new T.CanvasTexture(c);map.channel=1
@@ -30,13 +30,14 @@ export function yard(){
   floor.rotateX(-Math.PI/2)
   floor.setAttribute('uv1',floor.attributes.uv.clone())
   maps.floor.repeat.set(10,10)
-  const ground=new T.Mesh(floor,new T.MeshBasicMaterial({map:maps.floor,lightMap:shadows()}))
+  const ground=new T.Mesh(floor,new T.MeshBasicMaterial({map:maps.floor,lightMap:shadows(),lightMapIntensity:Math.PI}))
   ground.position.z=-14;root.add(ground)
   const parts:{wall:T.BufferGeometry[],top:T.BufferGeometry[],ramp:T.BufferGeometry[]}={wall:[],top:[],ramp:[]}
   function prism(b:Block,red=false){
     const geo=new T.BoxGeometry(b.w,b.h,b.d).toNonIndexed()
     const pos=geo.attributes.position
     for(let face=0;face<6;face++){
+      if(red&& (face===2||face===3))continue
       if(face===3 && b.y===0)continue
       const top=face===2, side=face<2
       const type=top?(b.ramp?'ramp':'top'):'wall'
@@ -48,7 +49,7 @@ export function yard(){
         const y=b.y+(pos.getY(i)+b.h/2)*(b.ramp?.5+(b.z-z)/b.d:1)
         xyz.push(x,y,z)
         uv.push((side?z:x)/scale,(top?-z:y)/scale)
-        let light=[.42,.61,1,.095,.56,.68][face]
+        let light=[.40,.52,1,.095,.56,.68][face]
         if(!top && y<.01)light*=.78
         if(b.y===0&&b.h===2.85)light*=.43
         rgb.push(tint.r*light,tint.g*light,tint.b*light)
