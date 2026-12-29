@@ -12,9 +12,9 @@ import {
   type Snapshot,
 } from './protocol.ts'
 
-// 600 ms. At 150 ms one way, uplink, downlink, batching and smoothing add up
-// to more than 450 ms, and a shorter limit refused a third of a guest's hits.
-export const rewindTicks = 72
+// 800 ms. Uplink, downlink, batching and smoothing add up: a 150 ms link needs
+// about 76 ticks and a 250 ms one about 90. Fast links never come near it.
+export const rewindTicks = 96
 export const contestTicks = 36 // how long a late, earlier shot may still arrive
 export const tradeTicks = 6 // this close together is a draw
 export const maxAllowance = 120

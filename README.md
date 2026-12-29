@@ -2,7 +2,7 @@
 
 A low-gravity browser shooter for two friends, in the spirit of early 2000s community servers. Duel first to five over a shared Claude Artifact, or practise alone on the range. Built in Three.js. Every model, texture and sound is original and generated in the page.
 
-![Rifle firing in Chrome](docs/range.png)
+![A duel, seen by the host as the guest returns fire](docs/duel.png)
 
 ## Duel
 
@@ -13,6 +13,8 @@ Both players need a desktop browser and must be signed in to Claude.
 3. Both click **Ready**. That also captures the mouse. First to five wins and sides swap after every point. Then Rematch.
 
 Esc frees the mouse. Switching tabs pauses the match, and coming back replays the point. After a refresh you get your seat back.
+
+![The lobby with one player ready](docs/lobby.png)
 
 If both of you land a kill at the same moment, it's a trade and the point is replayed.
 
@@ -40,6 +42,8 @@ For a portable copy run `npm run standalone` and open `dist/Float-Yard.html` in 
 | Backspace | Reset the range, score and gravity (range only) |
 
 ## Three drills
+
+![Rifle firing on the range](docs/range.png)
 
 1. **Brake and tap.** From the starting deck, strafe right and briefly tap left before firing. The reticle tightens once horizontal speed falls below half running speed. Try again with a simple key release.
 2. **Check the spray.** Fire a full magazine at a nearby wall. Compare the marks with three-round bursts, then repeat while crouched. Recoil moves the actual aim. Spread grows independently. A brief counter-step cannot erase an ongoing burst.
@@ -74,6 +78,8 @@ Known limits:
 - `npm test` checks movement, accuracy, recoil, cadence, reload timing, animated hit detection, cover and respawns. It also plays whole duels over a simulated network with up to 250 ms of delay and 5% loss.
 - `npm run build` type-checks and bundles the game.
 - With Vite running, use `npx playwright install chromium` once and `npm run test:browser`. This smoke test also accepts drag-to-look. Use `CHANNEL=chrome npm run test:browser` with installed Chrome to require pointer lock.
+- `npm run test:duel` plays duels in two real Chrome windows: joining, fighting, rematch, leaving, reloading, and bad connections. Add `-- flow`, `combat`, `seats`, `links` or `rough` to run one part. `npm run test:soak` plays matches back to back and watches memory.
+- `node scripts/rig.mjs`, after `npm run artifact`, builds a private page that plays itself and shows live network numbers.
 - `npm run test:range` uses installed Chrome with scripted mouse and keyboard inputs, a controlled animation clock and drawn HUD checks. Both browser tests accept a URL as an argument after `--`. Captures go to `test-results/`.
 
 ![Magazine change in Chrome](docs/reload.png)

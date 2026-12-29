@@ -252,11 +252,11 @@ test('torso damage accumulates over spaced taps', () => {
   assert.deepEqual(advance(d, contestTicks).score, [1, 0])
 })
 
-test('the rewind limit covers a 150 ms link', () => assert.equal(rewindTicks, 72))
+test('the rewind limit covers a 250 ms link', () => assert.equal(rewindTicks, 96))
 
 test('either seat hits what it saw, up to the rewind limit and no further', () => {
   // Was a 125 ms limit. Live delivery shows opponents 200 to 300 ms late, and
-  // slow links over 450 ms, so it is now 600 ms, and measured from when each pose was superseded.
+  // slow links over 450 ms, so it is now 800 ms, and measured from when each pose was superseded.
   for (const seat of [0, 1])
     for (const late of [12, 30, rewindTicks - 1, rewindTicks + 24]) {
       const d = match()

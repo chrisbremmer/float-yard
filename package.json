@@ -11,7 +11,9 @@
     "standalone": "npm run build && node scripts/standalone.mjs",
     "artifact": "npm run standalone && node scripts/artifact.mjs",
     "test:browser": "node tests/browser.mjs",
-    "test:range": "node tests/range.mjs"
+    "test:range": "node tests/range.mjs",
+    "test:duel": "node --experimental-strip-types tests/duel-browser.mjs",
+    "test:soak": "node --experimental-strip-types tests/soak.mjs"
   },
   "dependencies": {
     "three": "^0.188.0"

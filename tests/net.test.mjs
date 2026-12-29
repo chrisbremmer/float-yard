@@ -508,8 +508,7 @@ for (const [i, c] of conditions.entries())
       const kill = a.events.find((e) => e.type === 'kill' && e.epoch === epoch)
       return !kill || kill.seen - when > c.delay + 180
     })
-    // Beyond about 100 ms each way the 450 ms rewind limit starts to bite.
-    if (c.delay <= 100) assert.equal(refused.length, 0)
+    if (c.delay <= 150) assert.equal(refused.length, 0)
     if (verbose) console.log(label(c), '| score', a.session.score.join('-'), '| guest hits seen', claimed.length, 'refused with both alive', refused.length)
     a.play = b.play = () => ({})
     a.session.setReady()

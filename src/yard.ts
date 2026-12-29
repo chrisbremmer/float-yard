@@ -89,7 +89,7 @@ export function yard() {
         uv.push((side ? z : x) / scale, (top ? -z : y) / scale)
         let light = [0.38, 0.42, 1, 0.095, 0.56, 0.65][face]
         if (!top && y < 0.01) light *= 0.8
-        if (b.y === 0 && b.h === 2.85) light *= 0.16
+        if (b.y === 0 && b.h === 2.85) light *= 0.3 // dim, but a dark uniform must still show against it
         rgb.push(tint.r * light, tint.g * light, tint.b * light)
       }
       const g = new T.BufferGeometry()
