@@ -462,6 +462,7 @@ openRoom().then(
   (room) => {
     lobbyRoom = room
     online = 'yes'
+    resume(room)
   },
   (error) => {
     online = 'no'
@@ -469,7 +470,26 @@ openRoom().then(
   },
 )
 document.addEventListener('visibilitychange', () => session?.setAway(document.hidden))
-window.addEventListener('pagehide', () => session?.leave())
+// A refresh shouldn't cost you the match. The note is written only as a page
+// closes, so a duplicated tab never finds one and can't take your seat.
+const resumeKey = 'float-yard-resume'
+window.addEventListener('pagehide', () => {
+  if (!session || session.link === 'closed') return
+  try {
+    const { seat, code, gravity, score } = session
+    sessionStorage.setItem(resumeKey, JSON.stringify({ seat, code, gravity, score, at: Date.now() }))
+  } catch {}
+})
+function resume(room: Room) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(resumeKey) ?? 'null')
+    sessionStorage.removeItem(resumeKey)
+    if (!saved || Date.now() - saved.at > 20000 || !/^\d{6}$/.test(saved.code)) return
+    const score: [number, number] = [Number(saved.score[0]) || 0, Number(saved.score[1]) || 0]
+    if (saved.seat === 1) enter(joinDuel(room, { code: saved.code, token: token() }))
+    else enter(hostDuel(room, { gravity: saved.gravity, code: saved.code, score, token: token() }))
+  } catch {}
+}
 
 function frame(now: number) {
   // A duel keeps running while the mouse is free. The rival doesn't wait.

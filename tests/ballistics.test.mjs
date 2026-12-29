@@ -85,8 +85,12 @@ test('head and body separate on standing, crouched, jumping, tucked and reloadin
   for (const [name, p] of Object.entries(poses)) {
     for (const from of [at(-6, 0, -18), at(2.5, 0, -12), at(5, 0, -14)]) {
       const head = shoot(from, p, ...centre(p, 'head'))
-      assert.equal(head.part, 'head', name)
-      assert.equal(head.damage, 100)
+      // Below and close behind a tucked jumper, the hips really do hide the
+      // head. Every other angle must reach it.
+      const behind = (from.x - p.x) * Math.sin(p.yaw) + (from.z - p.z) * Math.cos(p.yaw) > 0
+      const under = name === 'tucked' && behind && Math.hypot(from.x - p.x, from.z - p.z) < 8
+      assert.equal(head.part, under ? 'body' : 'head', name)
+      assert.equal(head.damage, under ? 27 : 100)
       const body = shoot(from, p, p.x, p.y + p.eye * 0.6, p.z)
       assert.equal(body.part, 'body', name)
       assert.equal(body.damage, 27)
@@ -108,6 +112,20 @@ test('volumes describe one unbroken body from the feet to the crown', () => {
     assert.ok(body.y + body.h >= head.y - 1e-9)
     assert.ok(Math.abs(head.y + head.h - eye - 0.165) < 1e-9)
   }
+})
+
+test('crouching extends the body backwards only, and standing is unchanged', () => {
+  const body = (eye) => volumes({ eye }).find((v) => v.part === 'body')
+  const { z, d } = body(1.6)
+  assert.deepEqual([z, d], [-0.075, 0.42])
+  const low = body(0.8)
+  assert.ok(Math.abs(low.z - low.d / 2 - (z - d / 2)) < 1e-9, 'same front face')
+  assert.ok(Math.abs(low.z + low.d / 2 - 0.335) < 1e-9, 'hips covered')
+  // A shot down through the hips, behind the old volume
+  const crouched = at(0, 0, -18, { eye: 0.8 })
+  const side = (p) => shoot(at(-6, 0, -17.72), p, 0, p.eye * 0.6, -17.72).part
+  assert.equal(side(crouched), 'body')
+  assert.equal(side(at(0, 0, -18)), null)
 })
 
 test('a miss reports the wall it reached, and the sky reports nothing', () => {

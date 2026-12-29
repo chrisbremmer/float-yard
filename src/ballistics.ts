@@ -72,9 +72,11 @@ export function wallDistance(o: Vector, v: Vector) {
 // Boxes in the player's own frame: origin at the feet, -Z ahead, turned by yaw.
 // x and z are centres, y is the underside. Listed in order of precedence.
 export function volumes({ eye }: Pick<Pose, 'eye'>): Volume[] {
+  // A crouch pushes the hips back. The front face stays where it was.
+  const k = Math.max(0, Math.min(1, (1.6 - eye) / 0.8))
   return [
     { part: 'head', x: 0, y: eye - 0.145, z: -0.21, w: 0.29, h: 0.31, d: 0.31 },
-    { part: 'body', x: 0, y: eye * 0.41, z: -0.075, w: 0.54, h: eye * 0.59 - 0.11, d: 0.42 },
+    { part: 'body', x: 0, y: eye * 0.41, z: -0.075 + 0.1 * k, w: 0.54, h: eye * 0.59 - 0.11, d: 0.42 + 0.2 * k },
     { part: 'limb', x: 0, y: 0, z: 0, w: 0.43, h: eye * 0.41, d: 0.44 },
   ]
 }

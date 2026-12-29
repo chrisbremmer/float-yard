@@ -251,9 +251,11 @@ test('torso damage accumulates over spaced taps', () => {
   assert.deepEqual(advance(d, contestTicks).score, [1, 0])
 })
 
+test('the rewind limit covers a 150 ms link', () => assert.equal(rewindTicks, 72))
+
 test('either seat hits what it saw, up to the rewind limit and no further', () => {
-  // Was a 125 ms limit. Live delivery shows opponents 200 to 300 ms late, so
-  // it is now 450 ms, and measured from when each pose was superseded.
+  // Was a 125 ms limit. Live delivery shows opponents 200 to 300 ms late, and
+  // slow links over 450 ms, so it is now 600 ms, and measured from when each pose was superseded.
   for (const seat of [0, 1])
     for (const late of [12, 30, rewindTicks - 1, rewindTicks + 24]) {
       const d = match()
@@ -354,6 +356,9 @@ test('simultaneous lethal shots replay the point', () => {
     assert.equal(events.find((e) => e.type === 'point').draw, true)
   }
   assert.deepEqual(contest(15, 8, 12).score, [0, 1])
+  // The margin is the same on both sides, or near-ties would favour the host.
+  assert.deepEqual(contest(10, 16, 12).score, [0, 0])
+  assert.deepEqual(contest(10, 17, 12).score, [1, 0])
 })
 
 test('a guest cannot backdate a shot past the rewind limit or its own last command', () => {
