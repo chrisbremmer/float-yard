@@ -15,10 +15,17 @@ export type SoundId =
   | 'hit'
   | 'head'
   | 'kill'
+  | 'hurt'
+  | 'hurthead'
+  | 'beep'
+  | 'go'
+  | 'win'
+  | 'lose'
 
 const rate = 32000
 const tau = Math.PI * 2
-const duration: Record<SoundId, number> = {
+// Order seeds each clip's noise. Append new ids, never insert.
+export const duration: Record<SoundId, number> = {
   shot: 0.56,
   dry: 0.12,
   pull: 0.37,
@@ -33,9 +40,15 @@ const duration: Record<SoundId, number> = {
   hit: 0.19,
   head: 0.32,
   kill: 0.37,
+  hurt: 0.3,
+  hurthead: 0.62,
+  beep: 0.16,
+  go: 0.36,
+  win: 0.95,
+  lose: 1.05,
 }
 
-function render(ctx: BaseAudioContext, id: SoundId, variant: number) {
+export function render(ctx: Pick<BaseAudioContext, 'createBuffer'>, id: SoundId, variant: number) {
   let seed = (Object.keys(duration).indexOf(id) + 1) * 971 + variant * 4793
   const random = () => ((seed = (Math.imul(1664525, seed) + 1013904223) | 0) >>> 0) / 4294967296
   const buffer = ctx.createBuffer(1, Math.ceil(duration[id] * rate), rate)
@@ -206,6 +219,46 @@ function render(ctx: BaseAudioContext, id: SoundId, variant: number) {
         grit(0.124, 510, 0.18, 0.05, 0.004)
       }
       break
+    case 'hurt':
+      // A dull blow into webbing. Lower and closer than the crisp hit you deal.
+      thump(0, 0.85)
+      grit(0.002, 340, 0.62, 0.03, 0.001)
+      grit(0.012, 760, 0.3, 0.024, 0.004)
+      ring(0, 61, 0.42, 0.055, 0.8)
+      break
+    case 'hurthead':
+      // The same blow, then a cracked-bell ring that nothing else uses.
+      thump(0, 0.9)
+      metal(0.004, 0.72, 0.62)
+      grit(0.002, 2300, 0.5, 0.012)
+      ring(0.006, 1310, 0.3, 0.11)
+      ring(0.006, 1387, 0.24, 0.13)
+      ring(0.006, 2790, 0.1, 0.06)
+      break
+    case 'beep':
+      ring(0, 784, 0.3, 0.03)
+      ring(0, 1568, 0.08, 0.02)
+      break
+    case 'go':
+      ring(0, 1175, 0.32, 0.075)
+      ring(0, 2350, 0.09, 0.04)
+      metal(0, 1.1, 0.12)
+      break
+    case 'win':
+      // Struck pipe, a rising fourth and octave. No synth fanfare.
+      ;[587, 784, 1175].forEach((hz, i) => {
+        ring(i * 0.13, hz, 0.24, i === 2 ? 0.13 : 0.075)
+        ring(i * 0.13, hz * 2.76, 0.05, 0.03)
+        grit(i * 0.13, 3100, 0.09, 0.004)
+      })
+      break
+    case 'lose':
+      ;[440, 349, 233].forEach((hz, i) => {
+        ring(i * 0.17, hz, 0.26, i === 2 ? 0.14 : 0.08)
+        ring(i * 0.17, hz * 2.76, 0.04, 0.03)
+        grit(i * 0.17, 700, 0.1, 0.012)
+      })
+      break
   }
   // The sole and cloth absorb the brightest part of a scuff. Keep these
   // distinctly softer than a ricochet even through small laptop speakers.
@@ -225,12 +278,54 @@ function render(ctx: BaseAudioContext, id: SoundId, variant: number) {
   return buffer
 }
 
+// Falloff per metre and the distance where a sound stops being useful.
+// Shots carry across the whole yard. Footsteps never reach through it.
+const reach: Partial<Record<SoundId, [fall: number, far: number]>> = {
+  shot: [0.016, 90],
+  impact: [0.09, 45],
+  step: [0.15, 21],
+  sand: [0.15, 21],
+  jump: [0.13, 21],
+  land: [0.1, 27],
+  dry: [0.22, 14],
+  pull: [0.16, 18],
+  insert: [0.16, 18],
+  rack: [0.16, 18],
+}
+
+// Yaw 0 looks down -Z, and turning left is positive.
+export function spatial(
+  id: SoundId,
+  listener: { x: number; z: number; yaw: number },
+  source: { x: number; z: number },
+) {
+  const dx = source.x - listener.x,
+    dz = source.z - listener.z
+  const distance = Math.hypot(dx, dz)
+  const [fall, far] = reach[id] ?? [0.05, 60]
+  const right = dx * Math.cos(listener.yaw) - dz * Math.sin(listener.yaw)
+  const ahead = -dx * Math.sin(listener.yaw) - dz * Math.cos(listener.yaw)
+  // Fade out over the last fifth instead of switching off.
+  const edge = Math.max(0, Math.min(1, (far - distance) / (far * 0.2)))
+  return {
+    gain: edge / (1 + fall * distance),
+    // Under two metres a sound sits in the middle of the head.
+    pan: (0.88 * right) / Math.max(2, distance),
+    // Air dulls distance, and your own head dulls whatever is behind it.
+    cutoff: Math.max(1500, 15500 * Math.exp(-distance / 24)) * (ahead < -0.3 * distance ? 0.62 : 1),
+  }
+}
+
+const maxVoices = 28
+type Voice = { node: AudioBufferSourceNode; amp: GainNode }
+
 export class YardAudio {
   private ctx?: AudioContext
   private master?: GainNode
   private volume = 0.7
   private bank = new Map<SoundId, AudioBuffer[]>()
   private sequence = new Map<SoundId, number>()
+  private voices: Voice[] = []
 
   unlock() {
     if (typeof AudioContext === 'undefined') return
@@ -275,8 +370,23 @@ export class YardAudio {
   }
 
   play(id: SoundId, gain = 1, pan = 0) {
+    this.emit(id, gain, pan)
+  }
+
+  // Someone else's sound, heard from where they stand.
+  playAt(
+    id: SoundId,
+    listener: { x: number; z: number; yaw: number },
+    source: { x: number; z: number },
+    gain = 1,
+  ) {
+    const s = spatial(id, listener, source)
+    this.emit(id, gain * s.gain, s.pan, s.cutoff)
+  }
+
+  private emit(id: SoundId, gain: number, pan: number, cutoff = 0) {
     const ctx = this.ctx
-    if (!ctx || !this.master || !this.volume || gain <= 0) return
+    if (!ctx || !this.master || !this.volume || gain <= 0.004) return
     const variant = this.sequence.get(id) ?? 0
     this.sequence.set(id, (variant + 1) % 4)
     let clips = this.bank.get(id)
@@ -284,13 +394,34 @@ export class YardAudio {
       clips = []
       this.bank.set(id, clips)
     }
-    const voice = ctx.createBufferSource()
-    voice.buffer = clips[variant] ??= render(ctx, id, variant)
+    // A suspended context never ends its voices. Fade the oldest past the limit.
+    while (this.voices.length >= maxVoices) {
+      const old = this.voices.shift()!
+      old.amp.gain.setTargetAtTime(0, ctx.currentTime, 0.004)
+      old.node.stop(ctx.currentTime + 0.03)
+    }
+    const node = ctx.createBufferSource()
+    node.buffer = clips[variant] ??= render(ctx, id, variant)
     const amp = ctx.createGain()
     amp.gain.value = gain
     const position = ctx.createStereoPanner()
     position.pan.value = Math.max(-1, Math.min(1, pan))
-    voice.connect(amp).connect(position).connect(this.master)
-    voice.start()
+    let from: AudioNode = node
+    if (cutoff) {
+      const air = ctx.createBiquadFilter()
+      air.type = 'lowpass'
+      air.frequency.value = cutoff
+      air.Q.value = 0.5
+      from = node.connect(air)
+    }
+    from.connect(amp).connect(position).connect(this.master)
+    const voice = { node, amp }
+    this.voices.push(voice)
+    node.onended = () => {
+      const i = this.voices.indexOf(voice)
+      if (i >= 0) this.voices.splice(i, 1)
+      position.disconnect()
+    }
+    node.start()
   }
 }

@@ -109,6 +109,14 @@ class Part {
       new THREE.Quaternion().setFromUnitVectors(up, axis.normalize()),
     )
   }
+  // Copy a run of whole triangles, so the same model can be cut at its joints.
+  slice(from: number, to = this.positions.length / 9) {
+    const part = new Part()
+    part.positions = this.positions.slice(from * 9, to * 9)
+    part.colors = this.colors.slice(from * 9, to * 9)
+    part.uv = this.uv.slice(from * 6, to * 6)
+    return part
+  }
   build(material: THREE.Material) {
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3))
@@ -212,7 +220,9 @@ function upperBody() {
 
   const headEnd = p.positions.length / 9
   // Far arm, near arm and fingerless gloves.
+  let nearArm = headEnd
   for (const s of [-1, 1]) {
+    if (s === 1) nearArm = p.positions.length / 9
     const shoulder: Point = [0.121, 0.422, s * 0.189]
     const elbow: Point = s === 1 ? [0.272, 0.341, 0.255] : [0.41, 0.297, -0.142]
     const wrist: Point = s === 1 ? [0.438, 0.42, 0.102] : [0.591, 0.407, 0.054]
@@ -241,11 +251,12 @@ function upperBody() {
   p.box([0.68, 0.47, 0.09], [0.18, 0.052, 0.05], 0x24231f)
   p.box([0.475, 0.524, 0.09], [0.071, 0.024, 0.021], seam)
   p.box([0.438, 0.418, 0.09], [0.043, 0.093, 0.033], seam, 0.24)
+  const magazine = p.positions.length / 9
   p.box([0.561, 0.404, 0.09], [0.066, 0.117, 0.042], seam, 0.23)
   p.box([0.8, 0.476, 0.09], [0.298, 0.021, 0.02], seam)
   p.box([0.754, 0.494, 0.09], [0.016, 0.057, 0.015], iron)
   p.box([0.933, 0.476, 0.09], [0.047, 0.028, 0.028], seam)
-  return {p,headStart,headEnd,rifleStart}
+  return {p,headStart,headEnd,nearArm,rifleStart,magazine}
 }
 
 function legPieces(side: number) {
@@ -321,6 +332,31 @@ function legPieces(side: number) {
     10,
   )
   return [thigh, shin, boot]
+}
+
+// The same soldier cut at the joints, for an opponent who aims and runs.
+// Every piece keeps upperBody()'s coordinates: origin at the hips, facing +X.
+export function jointedActor() {
+  const m = new THREE.MeshBasicMaterial({ map: clothGrain(), vertexColors: true })
+  const { p, headStart, headEnd, nearArm, rifleStart, magazine } = upperBody()
+  const rifle = p.slice(rifleStart, magazine)
+  const rest = p.slice(magazine + 12)
+  rifle.positions.push(...rest.positions)
+  rifle.colors.push(...rest.colors)
+  rifle.uv.push(...rest.uv)
+  const [left, right] = [-1, 1].map((side) => {
+    const [thigh, shin, boot] = legPieces(side).map((part) => part.build(m))
+    return { side, thigh, shin, boot }
+  })
+  return {
+    torso: p.slice(0, headStart).build(m),
+    head: p.slice(headStart, headEnd).build(m),
+    support: p.slice(headEnd, nearArm).build(m),
+    grip: p.slice(nearArm, rifleStart).build(m),
+    rifle: rifle.build(m),
+    magazine: p.slice(magazine, magazine + 12).build(m),
+    legs: [left, right],
+  }
 }
 
 export function createActor() {

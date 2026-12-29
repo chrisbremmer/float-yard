@@ -89,19 +89,49 @@ export function effects(scene: T.Scene, gun: T.Group, arms: T.Scene) {
   })
   const chip = new T.BoxGeometry(0.025, 0.025, 0.025)
   const grit = new T.MeshBasicMaterial({ color: 0xf3d196 })
+  const red = new T.MeshBasicMaterial({ color: 0x7d1712 })
   const chips = Array.from({ length: 48 }, () => {
     const mesh = new T.Mesh(chip, grit)
     scene.add(mesh)
     return { mesh, origin: new T.Vector3(), v: new T.Vector3(), born: -20 }
   })
+  // The opponent's gun. One flash and one streak are enough at 8.5 rounds a second.
+  const farFlash = new T.Sprite(
+    new T.SpriteMaterial({ map: flash.material.map, depthWrite: false, blending: T.AdditiveBlending }),
+  )
+  const streak = new T.Mesh(
+    new T.BoxGeometry(0.012, 0.012, 1),
+    new T.MeshBasicMaterial({
+      color: 0xffdf8a,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+    }),
+  )
+  scene.add(farFlash, streak)
+  const path = new T.Vector3(),
+    from = new T.Vector3(),
+    forward = new T.Vector3(0, 0, 1)
+  let rivalFired = -20,
+    rivalShots = 0,
+    reach = 0
+  const puffs = Array.from({ length: 24 }, () => {
+    const mesh = new T.Mesh(chip, red)
+    scene.add(mesh)
+    return { mesh, origin: new T.Vector3(), v: new T.Vector3(), born: -20 }
+  })
+  let puff = 0
   let index = 0,
     particle = 0,
     count = 0,
     fired = -20
   function reset() {
     fired = -20
-    flash.visible = false
-    for (const p of [...shells, ...chips]) {
+    rivalFired = -20
+    rivalShots = 0
+    flash.visible = farFlash.visible = streak.visible = false
+    for (const p of [...shells, ...chips, ...puffs]) {
       p.born = -20
       p.mesh.visible = false
     }
@@ -114,10 +144,13 @@ export function effects(scene: T.Scene, gun: T.Group, arms: T.Scene) {
     shells[count++ % shells.length].born = t
   }
   function impact(t: number, hit: T.Intersection) {
+    scar(t, hit.point, hit.face!.normal.clone().transformDirection(hit.object.matrixWorld))
+  }
+  // Same mark and chips from a bare surface point and unit normal.
+  function scar(t: number, point: T.Vector3, normal: T.Vector3) {
     const mark = marks[index++ % marks.length]
-    const normal = hit.face!.normal.clone().transformDirection(hit.object.matrixWorld)
-    mark.position.copy(hit.point).addScaledVector(normal, 0.004)
-    mark.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), normal)
+    mark.position.copy(point).addScaledVector(normal, 0.004)
+    mark.quaternion.setFromUnitVectors(forward, normal)
     mark.rotateZ(Math.random() * 6.28)
     mark.visible = true
     for (let i = 0; i < 9; i++) {
@@ -127,7 +160,50 @@ export function effects(scene: T.Scene, gun: T.Group, arms: T.Scene) {
       p.v.randomDirection().multiplyScalar(1.8).addScaledVector(normal, 2.1)
     }
   }
+  // Pass a normal only when the round struck a wall. Misses into the sky and
+  // body hits still flash and streak.
+  function rivalShot(t: number, muzzle: T.Vector3, end: T.Vector3, normal?: T.Vector3) {
+    rivalFired = t
+    farFlash.position.copy(muzzle)
+    farFlash.material.rotation = Math.random() * 6.28
+    from.copy(muzzle)
+    path.subVectors(end, muzzle)
+    // One round in three draws a line, like the old tracers.
+    reach = rivalShots++ % 3 ? 0 : path.length()
+    path.normalize()
+    streak.quaternion.setFromUnitVectors(forward, path)
+    if (normal) scar(t, end, normal)
+  }
+  function flesh(t: number, point: T.Vector3) {
+    for (let i = 0; i < 7; i++) {
+      const p = puffs[puff++ % puffs.length]
+      p.born = t
+      p.origin.copy(point)
+      p.v.randomDirection().multiplyScalar(1.25)
+      p.v.y += 0.8
+    }
+  }
   function draw(t: number) {
+    const late = t - rivalFired
+    farFlash.visible = late < 0.055
+    farFlash.scale.setScalar(0.62 * Math.max(0, 1 - late * 9))
+    // A short dash races down the line rather than a beam hanging in the air.
+    const head = Math.min(reach, 1 + late * 260),
+      tail = Math.max(0.5, head - 5)
+    streak.visible = late < 0.09 && head < reach && head > tail
+    if (streak.visible) {
+      streak.position.copy(from).addScaledVector(path, (head + tail) / 2)
+      streak.scale.z = head - tail
+    }
+    for (const { mesh, born, origin, v } of puffs) {
+      const age = t - born
+      mesh.visible = age < 0.3
+      if (!mesh.visible) continue
+      mesh.position.copy(origin).addScaledVector(v, age)
+      mesh.position.y -= 5 * age * age
+      mesh.scale.setScalar(2.1 * (1 - age / 0.3))
+      mesh.rotation.set(age * 9, age * 12, 0)
+    }
     const since = t - fired
     flash.visible = since < 0.052
     flash.scale.setScalar(0.24 * Math.max(0, 1 - since * 13))
@@ -148,5 +224,5 @@ export function effects(scene: T.Scene, gun: T.Group, arms: T.Scene) {
       mesh.rotation.set(age * 8, age * 14, 0)
     }
   }
-  return { reset, fire, impact, draw }
+  return { reset, fire, impact, scar, rivalShot, flesh, draw }
 }

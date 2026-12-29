@@ -1,5 +1,5 @@
 import { advance, step, spawn } from './move'
-import { drawHUD, newScore, resizeHUD } from './hud'
+import { drawDuelHUD, drawHUD, newScore, resizeHUD } from './hud'
 import * as T from 'three'
 import { yard } from './yard'
 import { panorama } from './sky'
@@ -8,6 +8,11 @@ import { createWeapon, poseWeapon } from './weapon'
 import { capacity, Rifle, type Shot } from './rifle'
 import { YardAudio } from './audio'
 import { effects } from './effects'
+import { DuelView } from './duel-view'
+import { createLobby } from './lobby'
+import { openRoom, type Room } from './platform'
+import type { Session } from './protocol'
+import { hostDuel, joinDuel, openYards } from './session'
 
 const view = document.querySelector<HTMLCanvasElement>('#view')!
 const renderer = new T.WebGLRenderer({ canvas: view, antialias: true })
@@ -28,7 +33,7 @@ const direction = new T.Vector3()
 renderer.autoClear = false
 const help = document.querySelector('aside')!
 const keys = new Set<string>()
-const player = spawn()
+let player = spawn()
 let rifle = new Rifle(),
   stats = newScore()
 let active = false,
@@ -47,6 +52,12 @@ let elapsed = 0,
   stride = 0,
   foot = 1
 const clinks: number[] = []
+let duel: DuelView | null = null,
+  session: Session | null = null
+let locked = false
+// A click or key lasts at least one step, however short it was.
+let pressed = false,
+  reloading = false
 
 function notify(message: string) {
   stats.notice = message
@@ -55,9 +66,16 @@ function notify(message: string) {
 }
 function clear() {
   keys.clear()
-  trigger = spaceTap = player.jumpHeld = false
+  trigger = spaceTap = pressed = reloading = false
+  // A duel's player belongs to its command history. Never edit it from here.
+  if (session) return
+  player.jumpHeld = false
   player.jumpBuffer = 0
   rifle.release()
+}
+function press() {
+  if (session) pressed = true
+  else rifle.press()
 }
 function reset() {
   if (document.pointerLockElement) document.exitPointerLock()
@@ -90,6 +108,12 @@ async function capture() {
     try {
       await view.requestPointerLock()
     } catch {
+      // Chrome refuses a second lock for a moment after Esc. That isn't a
+      // browser without pointer lock, so only fall back if it never worked.
+      if (locked) {
+        notify('Click again to capture the mouse')
+        return
+      }
       dragMode = true
       start()
       view.style.cursor = 'grab'
@@ -110,7 +134,7 @@ view.addEventListener('mousedown', (e) => {
   }
   start()
   trigger = true
-  rifle.press()
+  press()
 })
 window.addEventListener('mouseup', (e) => {
   if (!e.button) trigger = false
@@ -118,6 +142,7 @@ window.addEventListener('mouseup', (e) => {
 document.addEventListener('pointerlockchange', () => {
   clear()
   if (document.pointerLockElement === view) {
+    locked = true
     start()
     help.hidden = true
   } else {
@@ -144,7 +169,7 @@ const moves = [
   'KeyF',
 ]
 window.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.altKey) return
+  if (e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return
   if (moves.includes(e.code) || e.code === 'Backspace') e.preventDefault()
   if (e.repeat) return
   if (e.code === 'Escape') {
@@ -159,7 +184,7 @@ window.addEventListener('keydown', (e) => {
     return
   }
   if (e.code === 'Backspace') {
-    reset()
+    if (!session) reset()
     return
   }
   if (!help.hidden) return
@@ -168,17 +193,19 @@ window.addEventListener('keydown', (e) => {
     keys.add(e.code)
     start()
     if (e.code === 'Space') spaceTap = true
-    if (e.code === 'KeyF') rifle.press()
+    if (e.code === 'KeyF') press()
     return
   }
   switch (e.code) {
     case 'KeyR':
       if (rifle.ammo < capacity) {
         start()
-        rifle.reload()
+        if (session) reloading = true
+        else rifle.reload()
       }
       break
     case 'KeyG':
+      if (session) break
       if (!player.ground) {
         notify('Land first to change gravity')
         break
@@ -188,11 +215,13 @@ window.addEventListener('keydown', (e) => {
       notify('[Night Wharf] Gravity ' + player.gravity)
       break
     case 'KeyB':
+      if (session) break
       player.autoHop = !player.autoHop
       start()
       notify(player.autoHop ? 'Auto-hop enabled' : 'Manual jumps')
       break
     case 'KeyT':
+      if (session) break
       practice = !practice
       start()
       notify(practice ? 'Fixed targets enabled' : 'Jumper only')
@@ -232,6 +261,32 @@ function aim() {
   camera.position.set(player.x, player.y + player.eye, player.z)
   camera.rotation.set(Math.min(1.56, player.pitch + rifle.pitch), player.yaw + rifle.yaw, 0, 'YXZ')
 }
+// Drawing only. Neither network corrections nor a fall may bend a shot.
+function look() {
+  aim()
+  if (!session || !duel) return
+  const { x, y, z } = session.correction
+  camera.position.x += x
+  camera.position.y += y
+  camera.position.z += z
+  if (!duel.dead) return
+  const fall = T.MathUtils.smoothstep(elapsed - duel.deadAt, 0, 0.42)
+  camera.position.y = T.MathUtils.lerp(camera.position.y, player.y + 0.24, fall)
+  camera.rotation.z = 1.1 * fall
+}
+function duelShot(shot: Shot) {
+  if (!duel) return
+  const hit = duel.shot(shot, elapsed)
+  clinks.push(elapsed + 0.41)
+  if (hit.part) return
+  aim()
+  direction.set(shot.x, shot.y, -1).normalize().applyQuaternion(camera.quaternion)
+  ray.set(camera.position, direction)
+  const surface = ray.intersectObject(world, true)[0]
+  if (!surface) return
+  fx.impact(elapsed, surface)
+  audio.play('impact', 0.65 / (1 + surface.distance * 0.07))
+}
 function shoot(shot: Shot) {
   aim()
   direction.set(shot.x, shot.y, -1).normalize().applyQuaternion(camera.quaternion)
@@ -261,7 +316,11 @@ function tick() {
     vy = player.vy
   const tap = spaceTap && !keys.has('Space')
   if (tap) keys.add('Space')
-  advance(player, keys)
+  let shot: Shot | undefined
+  if (session) {
+    shot = session.tick(keys, trigger || keys.has('KeyF'), pressed, reloading)
+    pressed = reloading = false
+  } else advance(player, keys)
   if (tap) keys.delete('Space')
   spaceTap = false
   elapsed += step
@@ -287,12 +346,16 @@ function tick() {
     audio.play('shell', 0.58, 0.55)
     clinks.shift()
   }
+  if (session) {
+    if (shot) duelShot(shot)
+    return
+  }
   for (const target of targets) target.update(elapsed, practice)
-  const shot = rifle.tick(player, trigger || keys.has('KeyF'), (id) => audio.play(id))
+  shot = rifle.tick(player, trigger || keys.has('KeyF'), (id) => audio.play(id))
   if (shot) shoot(shot)
 }
 function render() {
-  aim()
+  look()
   sky.position.copy(camera.position)
   if (!elapsed) for (const target of targets) target.update(0, false)
   poseWeapon(
@@ -308,8 +371,20 @@ function render() {
   renderer.clear()
   renderer.render(scene, camera)
   renderer.clearDepth()
-  renderer.render(arms, hands)
-  drawHUD(elapsed, player, active, dragMode, rifle, targets, stats)
+  if (!duel?.dead) renderer.render(arms, hands)
+  if (session && duel)
+    drawDuelHUD(elapsed, session, {
+      active,
+      dragMode,
+      lastHit: duel.lastHit,
+      lastHurt: duel.lastHurt,
+      hurtAngle: duel.hurtAngle,
+      feed: duel.feed,
+      rivalVisible: duel.onRadar,
+      notice: elapsed < stats.until ? stats.notice : duel.notice,
+      until: Math.max(stats.until, duel.until),
+    })
+  else drawHUD(elapsed, player, active, dragMode, rifle, targets, stats)
 }
 function resize() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5))
@@ -323,10 +398,100 @@ function resize() {
 }
 window.addEventListener('resize', resize)
 resize()
+
+// Online play. The yard list is live for as long as the page is open.
+let lobbyRoom: Room | null = null,
+  online: 'connecting' | 'yes' | 'no' = 'connecting',
+  note = ''
+// Survives a reload of this tab, so a refresh keeps your seat and the score.
+function token() {
+  let id = ''
+  try {
+    id = sessionStorage.getItem('float-yard-seat') ?? ''
+  } catch {}
+  if (!/^[a-z0-9]{16}$/.test(id)) {
+    id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => (n % 36).toString(36)).join('')
+    try {
+      sessionStorage.setItem('float-yard-seat', id)
+    } catch {}
+  }
+  return id
+}
+function enter(next: Session) {
+  if (session) leave()
+  if (document.pointerLockElement) document.exitPointerLock()
+  clear()
+  session = next
+  player = next.player
+  rifle = next.gun
+  clinks.length = 0
+  stats = newScore()
+  fx.reset()
+  elapsed = debt = bob = land = stride = 0
+  for (const target of targets) target.mesh.visible = false
+  duel = new DuelView(next, scene, world, fx, audio)
+  session.setAway(document.hidden)
+}
+function leave() {
+  if (!session) return
+  session.leave()
+  duel?.dispose()
+  session = duel = null
+  player = spawn()
+  rifle = new Rifle()
+  reset()
+}
+const lobby = createLobby({
+  host(gravity) {
+    audio.unlock()
+    if (lobbyRoom) enter(hostDuel(lobbyRoom, { gravity, token: token() }))
+  },
+  join(code) {
+    audio.unlock()
+    if (lobbyRoom) enter(joinDuel(lobbyRoom, { code, token: token() }))
+  },
+  ready() {
+    audio.unlock()
+    session?.setReady()
+    // Same click, so you are holding the mouse when the countdown starts.
+    if (document.pointerLockElement !== view) void capture()
+  },
+  leave,
+})
+openRoom().then(
+  (room) => {
+    lobbyRoom = room
+    online = 'yes'
+  },
+  (error) => {
+    online = 'no'
+    note = error instanceof Error ? error.message : 'Online play is unavailable here.'
+  },
+)
+document.addEventListener('visibilitychange', () => session?.setAway(document.hidden))
+window.addEventListener('pagehide', () => session?.leave())
+
 function frame(now: number) {
-  const dt = Math.min(0.1, Math.max(0, (now - last) / 1000))
+  // A duel keeps running while the mouse is free. The rival doesn't wait.
+  const dt = Math.min(session ? 0.25 : 0.1, Math.max(0, (now - last) / 1000))
   last = now
-  if (active && help.hidden) {
+  lobby.show({
+    online,
+    note,
+    yards: lobbyRoom && !session ? openYards(lobbyRoom) : [],
+    session,
+    captured: document.pointerLockElement === view || (dragMode && active),
+  })
+  if (session && duel) {
+    session.update(now)
+    debt += dt
+    while (debt >= step) {
+      tick()
+      debt -= step
+    }
+    duel.update(elapsed, dt)
+    render()
+  } else if (active && help.hidden) {
     debt += dt
     while (debt >= step) {
       tick()

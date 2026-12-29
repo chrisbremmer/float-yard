@@ -1,6 +1,7 @@
 import type { Player } from './move'
 import type { Rifle } from './rifle'
 import type { Target } from './range'
+import type { Rival, Session } from './protocol'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#hud')!
 const c = canvas.getContext('2d')!
@@ -62,22 +63,16 @@ export const newScore = () => ({
   notice: '',
   until: -1,
 })
-export function drawHUD(
-  time: number,
-  p: Player,
-  active: boolean,
-  dragMode: boolean,
-  gun: Rifle,
-  targets: Target[],
-  stats: ReturnType<typeof newScore>,
-) {
-  const yaw = p.yaw
+// Fit the 1086-line artboard to the window and return its size in artboard units.
+function begin() {
   c.resetTransform()
+  c.shadowBlur = 0
   c.clearRect(0, 0, canvas.width, canvas.height)
   const scale = Math.min(canvas.height / 1086, canvas.width / 1050)
-  const w = canvas.width / scale,
-    h = canvas.height / scale
   c.scale(scale, scale)
+  return { w: canvas.width / scale, h: canvas.height / scale }
+}
+function radar(p: Player, dots: { x: number; z: number }[]) {
   c.fillStyle = 'rgba(45,171,72,.39)'
   c.beginPath()
   c.arc(100, 100, 92, 0, 2 * Math.PI)
@@ -89,39 +84,80 @@ export function drawHUD(
   c.fill()
   c.fillStyle = '#8ef870'
   c.fillRect(98, 98, 4, 4)
-  for (const target of targets) {
-    if (!target.mesh.visible || target.hp <= 0) continue
-    const x = target.mesh.position.x - p.x,
-      y = target.mesh.position.z - p.z
+  for (const dot of dots) {
+    const x = dot.x - p.x,
+      y = dot.z - p.z
     const radius = Math.min(3.6, 86 / Math.hypot(x, y))
     c.beginPath()
     c.arc(
-      100 + (x * Math.cos(yaw) - y * Math.sin(yaw)) * radius,
-      100 + (y * Math.cos(yaw) + x * Math.sin(yaw)) * radius,
+      100 + (x * Math.cos(p.yaw) - y * Math.sin(p.yaw)) * radius,
+      100 + (y * Math.cos(p.yaw) + x * Math.sin(p.yaw)) * radius,
       2.8,
       0,
       2 * Math.PI,
     )
     c.fill()
   }
+}
+function crosshair(w: number, h: number, p: Player, gun: Rifle, lit: boolean) {
   const gap = 14 + Math.min(43, gun.spread(p) * 425) + gun.kick * 7
-  c.fillStyle = time - stats.lastHit < 0.1 ? '#fff4b0' : '#a2ff43'
+  c.fillStyle = lit ? '#fff4b0' : '#a2ff43'
   if (gun.reloadAge < 0)
     for (const i of [-1, 1]) {
       c.fillRect(w / 2 - 1.5, h / 2 + i * gap - 5.5, 3, 11)
       c.fillRect(w / 2 + i * gap - 5.5, h / 2 - 1.5, 11, 3)
     }
+}
+function amber() {
   c.shadowColor = '#4e281488'
   c.shadowBlur = 2
   c.fillStyle = '#ffcb54'
   c.strokeStyle = '#ffcf60'
   c.lineWidth = 2.5
+}
+function cross(h: number) {
   c.save()
   c.translate(27, h - 54)
   c.stroke(new Path2D('M0 9H9V0H18V9H27V18H18V27H9V18H0Z'))
   c.fillRect(12, 3, 3, 21)
   c.fillRect(3, 12, 21, 3)
-  c.translate(195, 1)
+  c.restore()
+}
+function magazine(w: number, h: number, gun: Rifle) {
+  if (gun.ammo <= 5) c.fillStyle = '#ff9060'
+  number(String(gun.ammo).padStart(2, '0'), w - 169, h - 57)
+  c.fillRect(w - 112, h - 57, 3, 28)
+  c.font = 'bold 38px monospace'
+  c.fillText('∞', w - 57, h - 33)
+}
+// Leaves text aligned right.
+function reloading(w: number, h: number, gun: Rifle) {
+  c.textAlign = 'right'
+  if (gun.reloadAge >= 0) {
+    c.fillText('RELOADING', w - 26, h - 89)
+    c.fillRect(w - 168, h - 81, 142 * gun.reloadFraction, 3)
+  } else if (!gun.ammo) c.fillText('R   RELOAD', w - 26, h - 89)
+}
+
+export function drawHUD(
+  time: number,
+  p: Player,
+  active: boolean,
+  dragMode: boolean,
+  gun: Rifle,
+  targets: Target[],
+  stats: ReturnType<typeof newScore>,
+) {
+  const { w, h } = begin()
+  radar(
+    p,
+    targets.filter((t) => t.mesh.visible && t.hp > 0).map((t) => t.mesh.position),
+  )
+  crosshair(w, h, p, gun, time - stats.lastHit < 0.1)
+  amber()
+  cross(h)
+  c.save()
+  c.translate(222, h - 53)
   c.stroke(new Path2D('M0 0H25Q25 22 12 27Q0 22 0 0Z'))
   c.fill(new Path2D('M4 4H21Q21 17 12 23Q4 17 4 4Z'))
   c.restore()
@@ -129,11 +165,7 @@ export function drawHUD(
   number('80', 284, h - 55)
   const seconds = Math.floor(time) % 6000
   number(Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0'), w / 2 - 33, h - 55)
-  if (gun.ammo <= 5) c.fillStyle = '#ff9060'
-  number(String(gun.ammo).padStart(2, '0'), w - 169, h - 57)
-  c.fillRect(w - 112, h - 57, 3, 28)
-  c.font = 'bold 38px monospace'
-  c.fillText('∞', w - 57, h - 33)
+  magazine(w, h, gun)
   c.font = 'bold 20px monospace'
   c.fillStyle = '#ffe97e'
   if (time < stats.until) c.fillText(stats.notice, 24, h - 113)
@@ -149,9 +181,152 @@ export function drawHUD(
       42,
     )
   if (time - stats.lastKill < 1.5) c.fillText(stats.head ? 'HEADSHOT' : 'TARGET DOWN', w - 24, 76)
-  if (gun.reloadAge >= 0) {
-    c.fillText('RELOADING', w - 26, h - 89)
-    c.fillRect(w - 168, h - 81, 142 * gun.reloadFraction, 3)
-  } else if (!gun.ammo) c.fillText('R   RELOAD', w - 26, h - 89)
+  reloading(w, h, gun)
+  c.textAlign = 'left'
+}
+
+export type DuelView = {
+  active: boolean
+  dragMode: boolean
+  // Times share the clock passed as `time`, in seconds.
+  lastHit: number
+  lastHurt: number
+  hurtAngle: number // bearing of the shooter in radians. 0 ahead, positive to the right
+  feed: string[] // newest last. 'killer|victim' or 'killer|victim|head' draws the rifle
+  rivalVisible: Rival | null // null keeps them off the radar
+  notice: string // shown large while a point or match is being decided
+  until: number
+}
+
+// Amber on blue sky or tan canyon needs a dark edge to stay readable.
+function outlined(text: string, x: number, y: number) {
+  c.save()
+  c.shadowBlur = 0
+  c.lineJoin = 'round'
+  c.lineWidth = 5
+  c.strokeStyle = '#1b120bd0'
+  c.strokeText(text, x, y)
+  c.fillText(text, x, y)
+  c.restore()
+}
+function feedLine(line: string, right: number, y: number) {
+  const [killer, victim, head] = line.split('|')
+  c.textAlign = 'right'
+  c.fillStyle = '#ffe97e'
+  if (victim === undefined) {
+    outlined(line, right, y)
+    return
+  }
+  outlined(victim, right, y)
+  let x = right - c.measureText(victim).width - 14
+  c.fillStyle = '#ffcb54'
+  if (head) {
+    // A cap and a hole through it.
+    c.save()
+    c.translate(x - 20, y - 16)
+    c.fill(new Path2D('M3 6Q10 -3 17 6V9H20V12H17V15Q14 19 10 19Q5 19 3 15ZM8 9V14H13V9Z'), 'evenodd')
+    c.restore()
+    x -= 30
+  }
+  c.save()
+  c.translate(x - 50, y - 14)
+  c.fill(new Path2D('M0 4H8L10 2H26V0H29V2H50V5H31V7H28L30 14H25L23 8H19L16 13H12L13 8H9L4 11H0Z'))
+  c.restore()
+  c.fillStyle = '#ffe97e'
+  outlined(killer, x - 64, y)
+}
+
+export function drawDuelHUD(time: number, session: Session, view: DuelView) {
+  const { w, h } = begin()
+  const { player: p, gun, seat, phase } = session
+  const me = session.hp[seat],
+    alive = me > 0
+  const playing = phase === 'live' || phase === 'down'
+
+  // Which way it came from: a wedge on a ring around the crosshair.
+  const hurt = time - view.lastHurt
+  if (hurt >= 0 && hurt < 0.7) {
+    c.save()
+    c.translate(w / 2, h / 2)
+    c.rotate(view.hurtAngle)
+    c.globalAlpha = (1 - hurt / 0.7) ** 0.7
+    c.fillStyle = '#e02a1c'
+    c.beginPath()
+    c.arc(0, 0, 262, -Math.PI / 2 - 0.3, -Math.PI / 2 + 0.3)
+    c.arc(0, 0, 242, -Math.PI / 2 + 0.25, -Math.PI / 2 - 0.25, true)
+    c.fill()
+    c.restore()
+  }
+  radar(p, view.rivalVisible ? [view.rivalVisible] : [])
+  const hit = time - view.lastHit
+  if (alive && phase !== 'over' && phase !== 'waiting') crosshair(w, h, p, gun, hit >= 0 && hit < 0.1)
+  if (hit >= 0 && hit < 0.22) {
+    c.save()
+    c.translate(w / 2, h / 2)
+    c.rotate(Math.PI / 4)
+    c.globalAlpha = 1 - hit / 0.3
+    c.fillStyle = '#fff4b0'
+    for (let i = 0; i < 4; i++) {
+      c.rotate(Math.PI / 2)
+      c.fillRect(13, -1.5, 13, 3)
+    }
+    c.restore()
+  }
+
+  amber()
+  if (me <= 27) c.fillStyle = c.strokeStyle = '#ff7048'
+  cross(h)
+  number(String(Math.max(0, Math.round(me))), 76, h - 55)
+  c.fillStyle = '#ffcb54'
+  magazine(w, h, gun)
+
+  c.textAlign = 'center'
+  c.font = 'bold 28px monospace'
+  c.fillStyle = '#ffcb54'
+  outlined(`YOU ${session.score[seat]} : ${session.score[1 - seat]} THEM`, w / 2, 44)
+
+  // Large lines sit above the crosshair and clear of the opponent's body.
+  // With the mouse free, the lobby panel already gives the result or reason.
+  const deciding = phase === 'down' || phase === 'over'
+  if (phase === 'countdown') {
+    const n = String(Math.max(1, Math.ceil(session.remaining)))
+    c.font = 'bold 92px monospace'
+    outlined(n, w / 2, h * 0.25 + 68)
+    c.font = 'bold 24px monospace'
+    c.fillStyle = '#ffe97e'
+    const [a, b] = session.score
+    outlined(a + b ? `ROUND ${a + b + 1}` : `FIRST TO FIVE · GRAVITY ${session.gravity}`, w / 2, h * 0.25 - 24)
+  } else if (deciding && view.active && view.notice && time < view.until) {
+    c.font = 'bold 38px monospace'
+    outlined(view.notice, w / 2, h * 0.27)
+  } else if (phase === 'paused' && view.active) {
+    c.font = 'bold 30px monospace'
+    outlined('PAUSED', w / 2, h * 0.27)
+  }
+  c.font = 'bold 20px monospace'
+  c.fillStyle = '#ffe97e'
+  if (phase === 'paused' && view.active && session.message) outlined(session.message, w / 2, h * 0.27 + 36)
+  if (session.link === 'stalled' && phase !== 'paused') {
+    c.fillStyle = '#ff7048'
+    outlined('CONNECTION PROBLEM', w / 2, 78)
+  }
+
+  c.textAlign = 'left'
+  c.fillStyle = '#ffe97e'
+  if (!deciding && time < view.until) outlined(view.notice, 24, h - 113)
+  if (!view.active && playing) outlined('Click to play   ·   H controls', 24, h - 82)
+  else if (view.dragMode && phase === 'countdown') outlined('Drag to look  ·  F to fire', 24, h - 82)
+  if (session.link === 'up' || session.link === 'stalled') {
+    // Slow or sparse updates turn the readout red. Otherwise it stays quiet.
+    const poor = session.ping > 260 || session.rate < 8
+    c.font = 'bold 20px monospace'
+    c.fillStyle = poor ? '#ff7048' : '#ffe97e'
+    outlined(`${Math.round(session.ping)} ms${poor ? '  ' + Math.round(session.rate) + '/s' : ''}`, 208, 42)
+  }
+
+  c.font = 'bold 20px monospace'
+  view.feed.slice(-4).forEach((line, i) => feedLine(line, w - 24, 42 + i * 32))
+  c.fillStyle = '#ffe97e'
+  if (alive) reloading(w, h, gun)
   c.textAlign = 'left'
 }

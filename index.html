@@ -4,7 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <link rel="icon" href="data:," />
-    <title>Float Yard · Single-player range · H for controls</title>
+    <title>Float Yard</title>
+    <meta
+      name="claude:search"
+      content="Float Yard is an old-school low-gravity first-person shooter for two players. Host or join a live one-on-one duel in a sandy stone arena, first to five, or practise alone on the rifle range. Low-poly early-2000s look with red wall stripes, an amber HUD and a green radar. Also called a low-grav FPS, 1v1 arena or aim map."
+    />
     <style>
       * {
         box-sizing: border-box;
@@ -37,11 +41,115 @@
         border: 1px solid #aa8844;
         white-space: pre;
         cursor: pointer;
+        z-index: 2;
+      }
+      /* Server browser. Left edge, between the radar and the status lines. */
+      #lobby {
+        --line: #aa8844;
+        position: fixed;
+        left: 12px;
+        top: calc(18px + min(18.3vh, 19vw));
+        width: min(264px, calc(100vw - 24px));
+        max-height: calc(82vh - 18px - min(18.3vh, 19vw));
+        overflow: auto;
+        padding: 10px;
+        background: #15130fe0;
+        border: 1px solid var(--line);
+        font-size: 14px;
+        line-height: 1.4;
+        overflow-wrap: anywhere;
+      }
+      #lobby [hidden],
+      #lobby[hidden] {
+        display: none;
+      }
+      #lobby p,
+      #lobby h2 {
+        margin: 0 0 8px;
+        font-size: inherit;
+      }
+      #lobby .row {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+      #lobby .row:last-child {
+        margin-bottom: 0;
+      }
+      #lobby button,
+      #lobby input {
+        min-height: 40px;
+        margin: 0;
+        padding: 0 10px;
+        font: bold 14px monospace;
+        color: #ffdb79;
+        background: #2b2418;
+        border: 1px solid var(--line);
+        border-radius: 0;
+      }
+      #lobby input {
+        width: 0;
+        flex: 1;
+        font-size: 16px;
+        letter-spacing: 0.12em;
+        background: #0b0a08;
+      }
+      #lobby input::placeholder {
+        color: #a08a58;
+      }
+      #lobby button {
+        cursor: pointer;
+      }
+      #lobby .main {
+        flex: 1;
+        color: #15130f;
+        background: #ffcb54;
+      }
+      #lobby button:hover:not(:disabled) {
+        background: #4a3c22;
+      }
+      #lobby .main:hover:not(:disabled) {
+        background: #ffe39a;
+      }
+      #lobby button:disabled {
+        color: #a08a58;
+        background: #1d1912;
+        border-color: #5c4a28;
+        cursor: default;
+      }
+      #lobby :focus-visible {
+        outline: 2px solid #a2ff43;
+        outline-offset: 1px;
+      }
+      #yards {
+        display: grid;
+        gap: 4px;
+        margin-bottom: 8px;
+      }
+      #yards button {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        width: 100%;
+        white-space: pre;
+      }
+      #lobby #code {
+        margin: 0 0 6px;
+        font: bold 34px/1.1 monospace;
+        letter-spacing: 0.04em;
+        color: #ffcb54;
+        user-select: all;
+      }
+      #lobby #seats {
+        white-space: pre-wrap;
+      }
+      #lobby .warn {
+        color: #ff8a62;
       }
     </style>
   </head>
   <body>
-    <canvas id="view" aria-label="Float Yard. Single-player range. Press H for controls."></canvas
+    <canvas id="view" aria-label="Float Yard. Click to capture the mouse. Press H for controls."></canvas
     ><canvas id="hud"></canvas>
     <!-- prettier-ignore -->
     <aside hidden><b>NIGHT WHARF    /    RIFLE RANGE</b>
@@ -58,6 +166,8 @@ T                 Show or hide fixed targets
 M · − / +         Mute · volume
 Backspace         Reset range
 Esc · H           Release mouse · help
+
+In a duel, G, B, T and Backspace are off.
 
 <b>Stop to tap. Pull down through bursts.</b>
 Press H to return</aside>

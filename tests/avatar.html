@@ -1,0 +1,50 @@
+<!doctype html><meta charset="utf-8"><title>Avatar sheet (development only)</title>
+<style>body{margin:0;background:#222}canvas{display:block}</style><canvas id="c"></canvas>
+<script type="module">
+import * as T from 'three'
+import { yard } from '/src/yard.ts'
+import { panorama } from '/src/sky.ts'
+import { createAvatar } from '/src/avatar.ts'
+import { effects } from '/src/effects.ts'
+import { createWeapon } from '/src/weapon.ts'
+const renderer=new T.WebGLRenderer({canvas:document.querySelector('#c'),antialias:true,preserveDrawingBuffer:true})
+const scene=new T.Scene(), arms=new T.Scene(), gun=createWeapon(); arms.add(gun)
+const sky=panorama(); scene.add(sky,yard())
+const avatar=createAvatar(); scene.add(avatar.group)
+const fx=effects(scene,gun,arms)
+const label=new T.CanvasTexture(document.createElement('canvas'))
+const boxes=new T.Group(); scene.add(boxes)
+const wire=new T.LineBasicMaterial({color:0x00ffff,depthTest:false})
+function hit(r){
+  boxes.clear(); boxes.position.set(r.x,r.y,r.z); boxes.rotation.y=r.yaw
+  const e=r.eye
+  for(const [w,h,d,y,z] of [[.29,.31,.31,e-.145,-.21],[.54,e*.59-.11,.42,e*.41,-.075],[.43,e*.41,.44,0,0]]){
+    const m=new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(w,h,d)),wire); m.position.set(0,y+h/2,z); boxes.add(m)}
+}
+const base={t:0,x:-1,y:0,z:-16,vx:0,vy:0,vz:0,yaw:0,pitch:0,eye:1.6,duck:false,ground:true,tuck:0,reload:-1,dead:false,shotAge:9,deadAge:0}
+// cells: [name, frames, (i)=>partial, camera yaw offset, options]
+window.sheet=(cells,cols,w,h,o={})=>{
+  const rows=Math.ceil(cells.length/cols)
+  renderer.setPixelRatio(1);renderer.setSize(cols*w,rows*h);renderer.autoClear=true;renderer.setScissorTest(true)
+  const cam=new T.PerspectiveCamera(o.fov??34,w/h,.05,170)
+  cells.forEach((cell,i)=>{
+    const {frames=1,pose={},vel=[0,0],angle=0,shoot,lookY,dist=o.dist??3.6,up=1.35,floorY=0}=cell
+    avatar.reset();fx.reset()
+    const r={...base,...pose}; const yaw=r.yaw, right=vel[0], fwd=vel[1]
+    r.vx=right*Math.cos(yaw)-fwd*Math.sin(yaw); r.vz=-fwd*Math.cos(yaw)-right*Math.sin(yaw)
+    r.x-=r.vx*frames/60;r.z-=r.vz*frames/60
+    for(let f=0;f<frames;f++){ r.x+=r.vx/60;r.z+=r.vz/60; if(r.dead)r.deadAge+=1/60; avatar.update(r,1/60,f/60)}
+    if(cell.last){Object.assign(r,cell.last);avatar.update(r,1/60,1)}
+    if(shoot)fx.rivalShot(5,avatar.muzzle(new T.Vector3()),new T.Vector3(r.x-Math.sin(yaw)*20,1,r.z-Math.cos(yaw)*20))
+    if(cell.flesh)fx.flesh(4.94,new T.Vector3(r.x-Math.sin(yaw)*.29,1.25,r.z-Math.cos(yaw)*.29))
+    fx.draw(5.005)
+    boxes.visible=!!(o.boxes||cell.boxes); if(boxes.visible)hit(r)
+    const a=yaw+angle // 0 = seen from the front
+    const cy=r.y+(lookY??.85)
+    cam.position.set(r.x-Math.sin(a)*dist,r.y+up,r.z-Math.cos(a)*dist);cam.lookAt(r.x,cy,r.z);sky.position.copy(cam.position)
+    const X=(i%cols)*w,Y=(rows-1-Math.floor(i/cols))*h
+    renderer.setViewport(X,Y,w,h);renderer.setScissor(X,Y,w,h);renderer.render(scene,cam)
+  })
+}
+window.ready=true
+</script>
