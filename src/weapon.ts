@@ -41,6 +41,24 @@ export function createWeapon(): THREE.Group {
   const vertices: number[] = [],
     colors: number[] = [],
     uv: number[] = []
+  const material = new THREE.MeshBasicMaterial({ vertexColors: true, map: grain(), side: THREE.DoubleSide })
+  const group = new THREE.Group(),
+    magazine = new THREE.Group(),
+    hand = new THREE.Group(),
+    bolt = new THREE.Group()
+  group.add(magazine, hand, bolt)
+  const flush = (parent: THREE.Group) => {
+    const geometry = new THREE.BufferGeometry()
+    const position = new THREE.Float32BufferAttribute(vertices, 3)
+    geometry.setAttribute('position', position)
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+    const mesh = new THREE.Mesh(geometry, material)
+    mesh.frustumCulled = false
+    parent.add(mesh)
+    vertices.length = colors.length = uv.length = 0
+    return position
+  }
   function quad(a: Point, b: Point, c: Point, d: Point, hex: number, l = 1, r = l) {
     const color = new THREE.Color(hex).multiplyScalar(1.36)
     const ab = b.map((v, i) => v - a[i]),
@@ -194,15 +212,6 @@ export function createWeapon(): THREE.Group {
     steel,
     0x201f20,
   )
-  shell(
-    bevel,
-    [
-      [157, 200, 538, 55, 178],
-      [157, 200, 469, 55, 176],
-    ],
-    gunmetal,
-    0x1e1b1a,
-  )
   const strip: Profile = [
     [-0.44, 0],
     [0.44, 0],
@@ -282,9 +291,105 @@ export function createWeapon(): THREE.Group {
   sight(154, 55, 934, 28, true)
   sight(162, 49, 322, 29, false)
 
+  // Magazine well, stamped rails and channel on the left receiver.
+  shell(
+    strip,
+    [
+      [156, 242, 553, 69, 26],
+      [156, 246, 456, 69, 31],
+    ],
+    gunmetal,
+    0x282425,
+  )
+  shell(
+    strip,
+    [
+      [132, 132, 502, 8, 17],
+      [132, 127, 386, 8, 17],
+    ],
+    gunmetal,
+    0x1c1919,
+  )
+  flush(group)
+  shell(
+    bevel,
+    [
+      [125, 133, 498, 20, 15],
+      [125, 134, 463, 20, 15],
+    ],
+    steel,
+    0x323033,
+  )
+  shell(
+    oval,
+    [
+      [101, 131, 490, 39, 17],
+      [101, 131, 478, 39, 17],
+    ],
+    steel,
+    0x4e4644,
+  )
+  flush(bolt)
+  // Removable curved box. Cap and two pressed ribs become visible as it clears the well.
+  shell(
+    bevel,
+    [
+      [157, 214, 545, 56, 188],
+      [157, 214, 465, 56, 188],
+    ],
+    gunmetal,
+    0x2a2827,
+  )
+  shell(
+    strip,
+    [
+      [157, 390, 551, 61, 16],
+      [157, 390, 461, 61, 16],
+    ],
+    steel,
+    0x201d1c,
+  )
+  for (const z of [484, 510, 536])
+    shell(
+      strip,
+      [
+        [128, 263, z, 5, 111],
+        [128, 263, z - 10, 5, 111],
+      ],
+      steel,
+      0x181616,
+    )
+  shell(
+    strip,
+    [
+      [157, 364, 546, 59, 13],
+      [157, 364, 464, 59, 13],
+    ],
+    olive,
+    0x695e3f,
+  )
+  shell(
+    strip,
+    [
+      [157, 219, 543, 59, 12],
+      [157, 219, 467, 59, 12],
+    ],
+    steel,
+    0x191716,
+  )
+  shell(
+    oval,
+    [
+      [149, 207, 539, 13, 13],
+      [149, 207, 473, 13, 13],
+    ],
+    olive.map(() => 0xbe9555),
+    0x795235,
+  )
+  flush(magazine)
   // Support hand. Loft cross sections along the arm, shaping cuff, wrist and palm.
   const skin = [
-    0xe6a675, 0xedaf83, 0xdaa27a, 0xbc855e, 0x8e5a40, 0x774835, 0x66402e, 0x804d35, 0xb57d58, 0xdb966a,
+    0xd5986b, 0xe2a479, 0xd3956b, 0xbc855e, 0x8e5a40, 0x774835, 0x66402e, 0x804d35, 0xb57d58, 0xcc8e61,
     0xe5a172, 0xe6a675,
   ]
   const glove = [
@@ -311,6 +416,7 @@ export function createWeapon(): THREE.Group {
   }
   arm(
     [
+      [-149, 497, 255, 160, 145, 0.43],
       [-25, 345, 413, 132, 116, 0.65],
       [19, 285, 467, 122, 100, 1],
       [44, 256, 506, 112, 94, 0.72],
@@ -321,17 +427,18 @@ export function createWeapon(): THREE.Group {
     ],
     cloth,
   )
+  const sleeve = flush(hand)
   arm(
     [
       [64, 240, 544, 85, 80, 0.75],
       [80, 219, 591, 78, 76],
-      [94, 213, 609, 70, 67, 0.73],
+      [95, 214, 609, 75, 71, 0.53],
     ],
     skin,
   )
   arm(
     [
-      [96, 229, 593, 91, 93, 0.45],
+      [95, 229, 589, 87, 91, 0.47],
       [96, 226, 595, 98, 95],
       [96, 217, 609, 96, 92, 0.9],
       [96, 216, 611, 93, 91, 0.52],
@@ -346,15 +453,56 @@ export function createWeapon(): THREE.Group {
     oval,
     [
       [86, 164, 650, 32, 50],
-      [92, 154, 722, 34, 42],
-      [98, 143, 770, 26, 33],
-      [106, 146, 783, 17, 25],
+      [85, 154, 707, 34, 42, 0.98],
+      [90, 153, 720, 31, 37, 0.68],
+      [91, 153, 724, 32, 39, 1.0],
+      [99, 148, 754, 31, 36],
+      [107, 150, 763, 16, 26, 0.69],
     ],
     skin,
     0xa16e50,
   )
+  // The leather wraps the base of the thumb and folds across the wrist strap.
+  shell(
+    oval,
+    [
+      [88, 176, 638, 48, 45, 0.55],
+      [82, 162, 665, 44, 63, 1.14],
+      [83, 159, 692, 42, 64, 0.75],
+    ],
+    glove,
+    0x1c1715,
+  )
+  arm(
+    [
+      [96, 228, 592, 98, 101, 0.61],
+      [96, 219, 605, 105, 100, 1.1],
+      [96, 215, 612, 103, 99, 0.64],
+    ],
+    glove,
+  )
+  shell(
+    oval,
+    [
+      [70, 196, 635, 30, 42, 0.5],
+      [70, 182, 659, 30, 60, 1.26],
+      [72, 181, 680, 29, 49, 0.77],
+    ],
+    glove,
+    0x211d1e,
+  )
+  // Knuckle arcs curve below the handguard and connect both sides of the hand.
   for (let i = 0; i < 4; i++) {
-    const z = 660 + i * 30
+    const z = 658 + i * 29
+    shell(
+      oval,
+      [
+        [163, 193, z, 92, 52],
+        [163, 192, z + 26, 92, 54],
+      ],
+      glove,
+      0x181819,
+    )
     shell(
       oval,
       [
@@ -367,20 +515,137 @@ export function createWeapon(): THREE.Group {
     shell(
       oval,
       [
-        [192, 145, z, 28, 40],
-        [192, 145, z + 24, 28, 40],
+        [192, 153 + i * 1.2, z, 25, 33, 0.56],
+        [192, 145 + i * 1.2, z + 5, 30, 40, 1.05],
+        [192, 146 + i * 1.2, z + 18, 30, 41, 1],
+        [192, 151 + i * 1.2, z + 24, 24, 34, 0.77],
       ],
       skin,
       0x895336,
     )
   }
 
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3))
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
-  const material = new THREE.MeshBasicMaterial({ vertexColors: true, map: grain(), side: THREE.DoubleSide })
-  const group = new THREE.Group()
-  group.add(new THREE.Mesh(geometry, material))
+  flush(hand)
+  rigs.set(group, { hand, magazine, bolt, sleeve, rest: new Float32Array(sleeve.array) })
   return group
+}
+
+type Rig = {
+  hand: THREE.Group
+  magazine: THREE.Group
+  bolt: THREE.Group
+  sleeve: THREE.Float32BufferAttribute
+  rest: Float32Array
+}
+const rigs = new WeakMap<THREE.Group, Rig>()
+const receiver = new THREE.Vector3(0.162, -0.16, -0.32)
+const palm = new THREE.Vector3(0.154, -0.188, -0.705)
+const grip = new THREE.Vector3(0.157, -0.332, -0.506)
+const offset = new THREE.Vector3(),
+  held = new THREE.Vector3(),
+  elbow = new THREE.Vector3()
+const inverse = new THREE.Matrix4()
+const smooth = THREE.MathUtils.smoothstep
+function around(part: THREE.Group, pivot: THREE.Vector3, goal: THREE.Vector3) {
+  part.position.copy(pivot).applyQuaternion(part.quaternion).negate().add(goal)
+}
+
+// Timestamps are in seconds so the magazine and charging handle hit their
+// mechanical stops on the same frame as their associated sound events.
+export function poseWeapon(
+  gun: THREE.Group,
+  time: number,
+  bob: number,
+  kick: number,
+  reload: number,
+  duck: number,
+  land: number,
+) {
+  const rig = rigs.get(gun)
+  if (!rig) return
+  const { hand, magazine, bolt, sleeve, rest } = rig
+  const t = reload * 2.3
+  const ease = (a: number, b: number) => smooth(t, a, b)
+  const window = (a: number, b: number, c: number, d: number) => ease(a, b) - ease(c, d)
+  const tilt = window(0.05, 0.43, 1.47, 2.23)
+  const up = window(0.08, 0.48, 1.52, 2.21)
+  const gripWeight = window(0.12, 0.39, 1.44, 1.72)
+  const release = window(0.44, 0.85, 0.93, 1.38)
+  const racking = window(1.45, 1.72, 1.88, 2.22)
+  const slide = window(1.735, 1.85, 1.86, 1.925)
+  const take = window(0.05, 0.21, 0.21, 0.39)
+  const seat = window(1.3, 1.38, 1.38, 1.52)
+  const settle = window(1.94, 2.18, 2.18, 2.3)
+  const sway = Math.sin(time * 8) * bob * (1 - 0.87 * up)
+  const lift = Math.sin(time * 16) * bob * (1 - 0.87 * up)
+  const snap = kick * kick
+  const tug = window(0.44, 0.59, 0.59, 0.82)
+  const cradle = window(0.51, 0.83, 0.83, 1.27)
+  gun.rotation.set(
+    0.028 * kick +
+      0.22 * up -
+      0.027 * tug +
+      0.029 * cradle -
+      0.036 * take +
+      0.024 * seat -
+      0.014 * settle -
+      0.024 * land +
+      0.008 * lift,
+    0.36 * tilt + 0.045 * racking - 0.033 * cradle - 0.006 * snap + 0.007 * sway,
+    -0.62 * tilt + 0.048 * tug - 0.045 * cradle + 0.23 * racking + 0.015 * sway - 0.013 * kick,
+    'YXZ',
+  )
+  offset
+    .set(
+      0.008 * sway + 0.012 * up - 0.013 * racking,
+      0.006 * lift +
+        0.125 * up -
+        0.011 * tug +
+        0.003 * cradle -
+        0.022 * take +
+        0.013 * seat -
+        0.015 * land -
+        0.004 * duck,
+      0.045 * snap - 0.049 * up + 0.016 * take + 0.02 * slide,
+    )
+    .add(receiver)
+  around(gun, receiver, offset)
+  magazine.rotation.set(-0.24 * release, 0.16 * release, -0.13 * release)
+  held.copy(grip)
+  held.y -= 0.418 * release
+  held.x -= 0.075 * release + 0.041 * release * ease(0.84, 1.14)
+  held.z += 0.108 * release
+  around(magazine, grip, held)
+  bolt.position.z = 0.093 * slide + 0.044 * snap
+  // Follow the magazine through the well. Sweep clear of the receiver
+  // while transferring the grip to the handle and then back to the guard.
+  const clear = window(0.085, 0.22, 0.22, 0.39) + window(1.45, 1.58, 1.58, 1.72) + window(1.88, 2, 2, 2.22)
+  offset.copy(palm).lerp(held, window(0.12, 0.39, 1.72, 1.88))
+  offset.lerp(held.set(0.064, -0.178, -0.48 + slide * 0.093), racking)
+  offset.x -= 0.107 * clear
+  offset.y -= 0.052 * clear
+  hand.rotation.set(
+    0.98 * gripWeight - 0.24 * release + 0.24 * racking,
+    0.16 * release + 0.23 * racking,
+    -0.13 * release - 0.32 * racking,
+  )
+  around(hand, palm, offset)
+
+  // Anchor the proximal end of the sleeve below the camera. The wrist
+  // stays attached to the animated glove while the forearm changes angle.
+  gun.updateMatrix()
+  hand.updateMatrix()
+  inverse.multiplyMatrices(gun.matrix, hand.matrix).invert()
+  elbow.set(-0.16, -0.49, -0.25).applyMatrix4(inverse)
+  elbow.sub(held.set(-0.149, -0.497, -0.255))
+  for (let i = 0; i < rest.length; i += 3) {
+    const weight = smooth(-rest[i + 1], 0.28, 0.497)
+    sleeve.setXYZ(
+      i / 3,
+      rest[i] + elbow.x * weight,
+      rest[i + 1] + elbow.y * weight,
+      rest[i + 2] + elbow.z * weight,
+    )
+  }
+  sleeve.needsUpdate = true
 }
