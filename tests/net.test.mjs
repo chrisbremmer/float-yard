@@ -552,3 +552,20 @@ test('a host that freezes for a moment does not leave the guest behind for the r
   })
   assert.ok(worst < 48, `still ${worst} commands behind`)
 })
+
+test('leaving and clicking the same yard again at once gets the seat back', async () => {
+  for (const pause of [0, 60, 200, 300]) {
+    const net = new SimNet({ delay: 40 })
+    const a = host(net)
+    const lobby = net.open('bb') // one per page, however often you join
+    await run(net, [a], 1300)
+    const b = new Page(net, joinDuel(lobby, options(net, 'guest-token', { code: '123456' })))
+    assert.ok(await run(net, [a, b], 3000, () => b.session.link === 'up'))
+    b.session.leave()
+    await run(net, [a], pause)
+    const again = new Page(net, joinDuel(lobby, options(net, 'guest-token', { code: '123456' })))
+    await run(net, [a, again], 3000)
+    assert.equal(again.session.link, 'up', `${pause} ms later`)
+    assert.equal(a.session.link, 'up')
+  }
+})

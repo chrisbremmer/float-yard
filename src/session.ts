@@ -75,6 +75,10 @@ const poseOf = (p: Player, gun: Rifle, t: number): Pose => ({
   reload: gun.reloadFraction,
 })
 
+// Joining a room you are still in hands back the same one, so a session that is
+// saying goodbye must not close it under the session that just replaced it.
+const holders = new WeakMap<Room, Map<string, Seated>>()
+
 // What both seats share: the room, timing, ping, playback and event delivery.
 abstract class Seated implements Session {
   abstract readonly seat: Seat
@@ -99,6 +103,7 @@ abstract class Seated implements Session {
   protected readonly visit: string
   protected readonly playback = new Playback()
   protected room: NamedRoom | null = null
+  protected exitRoom = () => {}
   protected snap: Snapshot | null = null
   protected clock = 0
   protected frame = -1
@@ -157,7 +162,21 @@ abstract class Seated implements Session {
   abstract tick(k: ReadonlySet<string>, trigger: boolean, press: boolean, reload: boolean): Shot | undefined
   abstract setReady(): void
 
-  protected attach(room: NamedRoom) {
+  private rooms: Map<string, Seated> | null = null
+  protected enter(lobby: Room, name: string) {
+    this.rooms = holders.get(lobby) ?? new Map()
+    holders.set(lobby, this.rooms)
+    this.rooms.set(name, this)
+    return lobby.join(name).then((room) => ({ room, exit: () => this.exit(name, room) }))
+  }
+  private exit(name: string, room: NamedRoom) {
+    if (this.rooms?.get(name) !== this) return
+    this.rooms.delete(name)
+    void room.leave().catch(() => {})
+  }
+
+  protected attach(room: NamedRoom, exit: () => void) {
+    this.exitRoom = exit
     this.room = room
     this.read.clear()
     // Frames stop in a hidden tab and its timers slow to a crawl. News from the
@@ -337,11 +356,10 @@ abstract class Seated implements Session {
     this.ended = true
     this.link = 'closed'
     this.message = message
-    const room = this.room
-    if (!room) return
+    if (!this.room) return
     this.publish()
     // Give the goodbye a few send intervals to leave before the presence clears.
-    this.later(() => void room.leave().catch(() => {}), 250)
+    this.later(this.exitRoom, 250)
   }
   leave() {
     this.end('')
@@ -385,10 +403,10 @@ export class HostSession extends Seated {
     const attempt = ++this.attempt,
       code = this.code
     this.joinedAt = -1
-    this.lobby.join(yard(code)).then(
-      (room) => {
-        if (this.ended || attempt !== this.attempt) return void room.leave().catch(() => {})
-        this.attach(room)
+    this.enter(this.lobby, yard(code)).then(
+      ({ room, exit }) => {
+        if (this.ended || attempt !== this.attempt) return exit()
+        this.attach(room, exit)
       },
       () => {
         if (this.ended || attempt !== this.attempt) return
@@ -401,7 +419,7 @@ export class HostSession extends Seated {
 
   // Names aren't reserved. Whoever answers first in a room owns its code.
   private collide() {
-    void this.room?.leave().catch(() => {})
+    this.exitRoom()
     this.room = null
     this.code = this.draw()
     this.open()
@@ -628,10 +646,10 @@ export class GuestSession extends Seated {
       this.message = 'No yard with that code.'
       return
     }
-    room.join(yard(this.code)).then(
-      (named) => {
-        if (this.ended) return void named.leave().catch(() => {})
-        this.attach(named)
+    this.enter(room, yard(this.code)).then(
+      ({ room: named, exit }) => {
+        if (this.ended) return exit()
+        this.attach(named, exit)
       },
       () => {
         if (this.ended) return

@@ -29,6 +29,8 @@ A separate 48 s run, calling about every 40 ms: 25 calls, 12.4 received, 137 / 2
 - W A S D, Space, F, C, R and Ctrl+W keydowns reach the page once it is clicked.
 - `#join-482913` on the artifact URL reached `location.hash` inside the frame.
 
+A later run played the real game by script over the live room, same Mac, two tabs. Over one full match and into the rematch: ping 112 ms median and 149 ms p95, 22.5 updates a second, opponent drawn about 134 ms behind, no stalls, no visible jumps in about 3,100 moving frames, no corrections. The guest's page saw 28 hits. The host agreed with 26, and the other 2 were fired after the kill.
+
 ## Pointer lock
 
 The live frame carries `allow-pointer-lock`. The live request was refused with `WrongDocumentError`, in a Chrome window that was not in front. The same sandbox attributes on a cross-origin frame in focused local Chrome allowed it, raw and plain. So it should work for a player, but it has **not been seen working live**. Keep drag-to-look as the fallback.

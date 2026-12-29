@@ -45,7 +45,7 @@ export function describe(s: LobbyState) {
   const { seat, link, phase, score, ready } = game
   view.leave = 'LEAVE'
   view.line = game.message
-  view.title = 'YOUR YARD'
+  view.title = seat ? 'THEIR YARD' : 'YOUR YARD'
   if (link === 'closed') {
     view.title = 'DISCONNECTED'
     view.line ||= 'The connection closed.'
