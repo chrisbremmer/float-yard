@@ -29,7 +29,7 @@ export function yard(){
   const floor=new T.PlaneGeometry(64,64)
   floor.rotateX(-Math.PI/2)
   floor.setAttribute('uv1',floor.attributes.uv.clone())
-  maps.floor.repeat.set(10,10)
+  maps.floor.repeat.set(16,16); maps.floor.anisotropy=4; maps.top.anisotropy=4
   const ground=new T.Mesh(floor,new T.MeshBasicMaterial({map:maps.floor,lightMap:shadows(),lightMapIntensity:Math.PI}))
   ground.position.z=-14;root.add(ground)
   const parts:{wall:T.BufferGeometry[],top:T.BufferGeometry[],ramp:T.BufferGeometry[]}={wall:[],top:[],ramp:[]}
@@ -41,7 +41,7 @@ export function yard(){
       if(face===3 && b.y===0)continue
       const top=face===2, side=face<2
       const type=top?(b.ramp?'ramp':'top'):'wall'
-      const scale=top?(b.ramp?6.4:4.8):3.2
+      const scale=top?(b.ramp?6.4:3.4):3.2
       const xyz:number[]=[],uv:number[]=[],rgb:number[]=[]
       const tint=new T.Color(red?0xd07482:0xffffff)
       for(let i=face*6;i<face*6+6;i++){
@@ -49,9 +49,9 @@ export function yard(){
         const y=b.y+(pos.getY(i)+b.h/2)*(b.ramp?.5+(b.z-z)/b.d:1)
         xyz.push(x,y,z)
         uv.push((side?z:x)/scale,(top?-z:y)/scale)
-        let light=[.40,.52,1,.095,.56,.68][face]
-        if(!top && y<.01)light*=.78
-        if(b.y===0&&b.h===2.85)light*=.43
+        let light=[.39,.49,1,.095,.56,.68][face]
+        if(!top && y<.01)light*=.62
+        if(b.y===0&&b.h===2.85)light*=.23
         rgb.push(tint.r*light,tint.g*light,tint.b*light)
       }
       const g=new T.BufferGeometry()

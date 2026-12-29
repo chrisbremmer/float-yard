@@ -16,17 +16,67 @@ sun.position.set(-.36,1,-.41)
 const actor=createActor(),gun=createWeapon()
 scene.add(sky,yard(),actor.group,sun,new T.HemisphereLight(0xffffff,0xbba592,1.65))
 arms.add(gun)
-camera.position.set(0,7.6,0)
 camera.rotation.order='YXZ'
-camera.rotation.x=-.325
-actor.group.position.set(-2.74,6.00,-8.3)
 renderer.autoClear=false
+
+import {advance,step,spawn} from './move'
+const help=document.querySelector('aside')!
+const keys=new Set<string>()
+const player=spawn()
+let moving=false,elapsed=0,last=0,debt=0,bob=0
+function reset(){
+  Object.assign(player,spawn());keys.clear()
+  moving=false;elapsed=debt=bob=0;help.hidden=true
+  render()
+}
+function capture(){
+  const request=view.requestPointerLock({unadjustedMovement:true})
+  request?.catch(()=>view.requestPointerLock().catch(()=>{help.hidden=false}))
+}
+view.addEventListener('click',capture)
+document.addEventListener('pointerlockchange',()=>{
+  keys.clear()
+  moving=document.pointerLockElement===view
+  if(moving)help.hidden=true
+  last=performance.now()
+})
+document.addEventListener('mousemove',e=>{
+  if(document.pointerLockElement!==view||!help.hidden)return
+  player.yaw-=e.movementX*.002
+  player.pitch=T.MathUtils.clamp(player.pitch-e.movementY*.002,-1.53,1.53)
+  moving=true
+})
+window.addEventListener('keydown',e=>{
+  if(e.repeat)return
+  if(e.code==='KeyH'){help.hidden=!help.hidden;keys.clear();return}
+  if(e.code==='KeyR'){document.exitPointerLock();reset();return}
+  if(!help.hidden)return
+  if(['KeyW','KeyA','KeyS','KeyD','KeyC','Space','ShiftLeft'].includes(e.code)){
+    keys.add(e.code);moving=true;e.preventDefault()
+  }
+})
+window.addEventListener('keyup',e=>keys.delete(e.code))
+window.addEventListener('blur',()=>{keys.clear();moving=false})
+// A looping pose study, landing on two real stepping stones. No AI or combat.
+function jump(t:number){
+  const leg=1.5,phase=(t+leg/2)%(2*leg)
+  const u=Math.min(1,(phase%leg)/leg)
+  const across=phase>=leg?1-u:u
+  const lift=4*u*(1-u)
+  actor.group.position.set(-4.54+3.6*across,3.2+2.8*lift,-5.4-5.8*across)
+  actor.pose(t,Math.min(1,lift*1.35))
+}
 function render(){
+  camera.position.set(player.x,player.y+player.eye,player.z)
+  camera.rotation.set(player.pitch,player.yaw,0)
   sky.position.copy(camera.position)
+  jump(elapsed)
+  gun.position.set(Math.sin(elapsed*8)*bob*.008, Math.sin(elapsed*16)*bob*.006,0)
   renderer.clear()
   renderer.render(scene,camera)
   renderer.clearDepth()
   renderer.render(arms,hands)
+  drawHUD(elapsed,player.yaw,moving)
 }
 function resize(){
   renderer.setPixelRatio(Math.min(devicePixelRatio,1.5))
@@ -34,7 +84,22 @@ function resize(){
   for(const c of [camera,hands]){
     c.aspect=innerWidth/innerHeight;c.updateProjectionMatrix()
   }
-  resizeHUD();drawHUD(0,0,false);render()
+  resizeHUD();render()
 }
 window.addEventListener('resize',resize)
 resize()
+function frame(now:number){
+  const dt=Math.min(.1,Math.max(0,(now-last)/1000))
+  last=now
+  if(moving&&help.hidden){
+    debt+=dt
+    while(debt>=step){
+      advance(player,keys);elapsed+=step;debt-=step
+    }
+    const weight=player.ground?Math.hypot(player.vx,player.vz)/6:0
+    bob+=(weight-bob)*Math.min(1,dt*10)
+    render()
+  }
+  requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)

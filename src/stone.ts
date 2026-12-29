@@ -55,7 +55,7 @@ function paint(surface: Surface, seed: number): CanvasTexture {
         + fine * 17 + fleck * 14 + glint * 8 + hue * 10
       let warmth = hue * 8 - coarse * 4 + fleck * 2
       if (sand || surface === 'ramp') {
-        tone *= sand ? 0.71 : 0.82
+        tone *= sand ? 0.91 : 0.82
         warmth *= sand ? 0.64 : 0.33
       }
       if (wall) {
