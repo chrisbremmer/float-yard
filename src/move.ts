@@ -8,14 +8,16 @@ export type Player=ReturnType<typeof start>
 export const spawn=start
 
 function overlaps(p:Player,b:Block){
-  return Math.abs(p.x-b.x)<b.w/2+radius && Math.abs(p.z-b.z)<b.d/2+radius
+  const dx=p.x-b.x,dz=p.z-b.z
+  const cos=Math.cos(b.angle??0),sin=Math.sin(b.angle??0)
+  return Math.abs(dx*cos-dz*sin)<b.w/2+radius && Math.abs(dx*sin+dz*cos)<b.d/2+radius
 }
 function moveAxis(p:Player,key:'x'|'z',v:'vx'|'vz'){
   const before=p[key]
   p[key]+=p[v]*step
   for(const b of blocks){
     if(!overlaps(p,b)||p.y+(p.duck?1.1:1.8)<=b.y)continue
-    const rise=height(b,p.z)-p.y
+    const rise=height(b,p.z-radius)-p.y
     if(rise<=.0001)continue
     if(p.ground&&rise<.12){p.y+=rise;continue}
     p[key]=before;p[v]=0
@@ -47,7 +49,7 @@ export function advance(p:Player,keys:ReadonlySet<string>){
   let floor=0,ceiling=Infinity
   for(const b of blocks){
     if(!overlaps(p,b))continue
-    if(height(b,p.z)<=p.y+.0001)floor=Math.max(floor,height(b,p.z))
+    if(height(b,p.z-radius)<=p.y+.0001)floor=Math.max(floor,height(b,p.z-radius))
     if(b.y>p.y)ceiling=Math.min(ceiling,b.y-(p.duck?1.1:1.8))
   }
   p.y+=p.vy*step-.5*gravity*step*step;p.vy-=gravity*step

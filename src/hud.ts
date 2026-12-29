@@ -20,7 +20,7 @@ function number(str:string,x:number,y:number){
 export function resizeHUD(){
   canvas.width=innerWidth*devicePixelRatio;canvas.height=innerHeight*devicePixelRatio
 }
-export function drawHUD(time:number,yaw:number,active:boolean){
+export function drawHUD(time:number,yaw:number,active:boolean,dragMode:boolean){
   c.resetTransform();c.clearRect(0,0,canvas.width,canvas.height)
   const scale=Math.min(canvas.height/1086,canvas.width/1050)
   const w=canvas.width/scale,h=canvas.height/scale
@@ -51,5 +51,6 @@ export function drawHUD(time:number,yaw:number,active:boolean){
   number('22',w-169,h-57);c.fillRect(w-112,h-57,3,28);number('72',w-63,h-57)
   c.font='bold 20px monospace';c.fillStyle='#ffe97e'
   if(time<8)c.fillText('[Night Wharf] Gravity 400',24,h-113)
+  if(dragMode&&time<8)c.fillText('Drag to look',24,h-142)
   if(active&&time<5)c.fillText('WASD move   SPACE jump   R reset   H help',24,h-85)
 }

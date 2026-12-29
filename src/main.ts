@@ -1,3 +1,4 @@
+import {advance,step,spawn} from './move'
 import {drawHUD,resizeHUD} from './hud'
 import * as T from 'three'
 import { yard } from './yard'
@@ -19,7 +20,6 @@ arms.add(gun)
 camera.rotation.order='YXZ'
 renderer.autoClear=false
 
-import {advance,step,spawn} from './move'
 const help=document.querySelector('aside')!
 const keys=new Set<string>()
 const player=spawn()
@@ -29,9 +29,14 @@ function reset(){
   moving=false;elapsed=debt=bob=0;help.hidden=true
   render()
 }
-function capture(){
-  const request=view.requestPointerLock({unadjustedMovement:true})
-  request?.catch(()=>view.requestPointerLock().catch(()=>{help.hidden=false}))
+let dragMode=false
+async function capture(){
+  if(dragMode)return
+  try{ await view.requestPointerLock({unadjustedMovement:true}) }
+  catch{
+    try{ await view.requestPointerLock() }
+    catch{dragMode=true;moving=true;view.style.cursor='grab'}
+  }
 }
 view.addEventListener('click',capture)
 document.addEventListener('pointerlockchange',()=>{
@@ -41,15 +46,16 @@ document.addEventListener('pointerlockchange',()=>{
   last=performance.now()
 })
 document.addEventListener('mousemove',e=>{
-  if(document.pointerLockElement!==view||!help.hidden)return
+  if(!help.hidden||(document.pointerLockElement!==view&&!(dragMode&&e.buttons===1)))return
   player.yaw-=e.movementX*.002
   player.pitch=T.MathUtils.clamp(player.pitch-e.movementY*.002,-1.53,1.53)
   moving=true
 })
 window.addEventListener('keydown',e=>{
   if(e.repeat)return
+  if(e.code==="Escape"){keys.clear();moving=false;help.hidden=true}
   if(e.code==='KeyH'){help.hidden=!help.hidden;keys.clear();return}
-  if(e.code==='KeyR'){document.exitPointerLock();reset();return}
+  if(e.code==='KeyR'){if(document.pointerLockElement)document.exitPointerLock();reset();return}
   if(!help.hidden)return
   if(['KeyW','KeyA','KeyS','KeyD','KeyC','Space','ShiftLeft'].includes(e.code)){
     keys.add(e.code);moving=true;e.preventDefault()
@@ -76,7 +82,7 @@ function render(){
   renderer.render(scene,camera)
   renderer.clearDepth()
   renderer.render(arms,hands)
-  drawHUD(elapsed,player.yaw,moving)
+  drawHUD(elapsed,player.yaw,moving,dragMode)
 }
 function resize(){
   renderer.setPixelRatio(Math.min(devicePixelRatio,1.5))

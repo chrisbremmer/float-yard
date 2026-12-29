@@ -22,7 +22,7 @@ function grain() {
   })
   for (let i=0; i<side*side; i++) {
     const x=i%side, y=i>>7
-    const lum = 190 + layers.reduce((v,f,k) => v + f(x,y)*[52,63,66,50,23][k],0)
+    const lum = 190 + layers.reduce((v,f,k) => v + f(x,y)*[55,79,87,76,42][k],0)
     for (let c=0; c<3; c++) pixels[i*4+c] = Math.min(255,lum+unit()*8)
     pixels[i*4+3] = 255
   }
@@ -45,8 +45,8 @@ export function createWeapon(): THREE.Group {
       const intensity = p===b || p===c ? r : l
       colors.push(color.r*intensity,color.g*intensity,color.b*intensity)
       vertices.push(p[0]/1000,-p[1]/1000,-p[2]/1000)
-      uv.push((largest===Math.abs(normal.x)?p[1]:p[0])/275,
-              (largest===Math.abs(normal.z)?p[1]:p[2])/275)
+      uv.push((largest===Math.abs(normal.x)?p[1]:p[0])/187,
+              (largest===Math.abs(normal.z)?p[1]:p[2])/187)
     }
   }
   function bridge(a: Point[],b: Point[],palette: number[], l=1,r=l) {

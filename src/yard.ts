@@ -14,10 +14,12 @@ function shadows(){
   for(const b of blocks){
     const l=b.x-b.w/2,r=l+b.w,f=b.z+b.d/2,k=f-b.d
     const a=(b.h+b.y)*.36,d=(b.h+b.y)*.41
+    ctx.save()
+    ctx.translate(b.x,b.z);ctx.rotate(-(b.angle??0));ctx.translate(-b.x,-b.z)
     ctx.beginPath();ctx.moveTo(l,k);ctx.lineTo(r,k);ctx.lineTo(r+a,k+d)
     if(!b.ramp)ctx.lineTo(r+a,f+d)
     ctx.lineTo(b.ramp?r:l+a,b.ramp?f:f+d);ctx.lineTo(l,f);ctx.closePath()
-    ctx.fillStyle='#504a4b';ctx.fill()
+    ctx.fillStyle='#474546';ctx.fill();ctx.restore()
   }
   ctx.resetTransform();ctx.filter='blur(1.15px)';ctx.drawImage(c,0,0)
   const map=new T.CanvasTexture(c);map.channel=1
@@ -47,11 +49,12 @@ export function yard(){
       for(let i=face*6;i<face*6+6;i++){
         const x=pos.getX(i)+b.x,z=pos.getZ(i)+b.z
         const y=b.y+(pos.getY(i)+b.h/2)*(b.ramp?.5+(b.z-z)/b.d:1)
-        xyz.push(x,y,z)
+        const cos=Math.cos(b.angle??0),sin=Math.sin(b.angle??0)
+        xyz.push(b.x+(x-b.x)*cos+(z-b.z)*sin,y,b.z-(x-b.x)*sin+(z-b.z)*cos)
         uv.push((side?z:x)/scale,(top?-z:y)/scale)
         let light=[.39,.49,1,.095,.56,.68][face]
-        if(!top && y<.01)light*=.62
-        if(b.y===0&&b.h===2.85)light*=.23
+        if(!top && y<.01)light*=.76
+        if(b.y===0&&b.h===2.85)light*=.16
         rgb.push(tint.r*light,tint.g*light,tint.b*light)
       }
       const g=new T.BufferGeometry()
