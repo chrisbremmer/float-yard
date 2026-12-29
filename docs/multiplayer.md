@@ -21,10 +21,10 @@ So: every packet must stand alone, carry well over 100 ms of motion, and repeat 
 2. **Bounded time.** Commands spend an allowance that accrues one per tick and holds at most 120. A burst can catch up on a stall but can't outrun the clock.
 3. **The guest repeats every unacknowledged command** (up to 120, packed in base64) and stops predicting when that window is full.
 4. **Both players see the other slightly in the past**, on a playback clock whose delay adapts to delivery. Never extrapolated through walls.
-5. **You hit what you saw.** Every shot carries the opponent's timeline position on the shooter's screen. The Duel rewinds to that pose, for both seats alike, by at most 72 ticks (600 ms).
+5. **You hit what you saw.** The page steps the game before it reads the network, so the stamp is the frame that was on screen. Every shot carries the opponent's timeline position on the shooter's screen. The Duel rewinds to that pose, for both seats alike, by at most 72 ticks (600 ms).
 6. **Earlier shot wins.** A kill opens a 36 tick window. A shot issued before the shooter died still counts when it arrives late. Within 6 ticks of each other is a trade and the point is replayed. This removes most of the host's advantage.
 7. **Events are exactly-once**: numbered, repeated until acknowledged, deduplicated by id.
-8. **Hidden pages pause the match.** Browsers throttle them, and a hidden host would freeze the world. Coming back replays the point with a fresh countdown and the score intact.
+8. **Hidden pages pause the match.** Browsers throttle them, and a hidden host would freeze the world. A hidden page still answers when the other player's updates arrive, so a friend can join while the host is off sending the link. Coming back replays the point with a fresh countdown and the score intact.
 
 ## Round flow
 
