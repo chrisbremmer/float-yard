@@ -19,7 +19,6 @@ export const contestTicks = 36 // how long a late, earlier shot may still arrive
 export const tradeTicks = 6 // this close together is a draw
 export const maxAllowance = 120
 export const winningScore = 5
-const openingAllowance = 24 // absorbs a guest whose clock started early
 const downTicks = 150
 const firstCountdown = 360
 const nextCountdown = 180
@@ -72,7 +71,7 @@ function valid(cmd: unknown): cmd is Input {
 
 const channel = () => ({
   queue: [] as Input[],
-  allowance: openingAllowance,
+  allowance: maxAllowance,
   at: 0,
   distance: 0,
   history: [] as Record[],

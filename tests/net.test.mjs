@@ -519,3 +519,37 @@ for (const [i, c] of conditions.entries())
     assert.ok(await run(net, pages, 6000, () => pages.every((p) => p.session.phase === 'live')), 'rematch')
     assert.deepEqual([...b.session.score], [0, 0])
   })
+
+test('a friend can join while the host is off sending them the link', async () => {
+  const net = new SimNet({ delay: 40 })
+  const a = host(net)
+  await run(net, [a], 1300)
+  a.session.setAway(true)
+  a.asleep = true
+  const b = guest(net)
+  // Longer than the 20 s that used to end the wait.
+  await run(net, [b], 40000)
+  assert.equal(b.session.link, 'up')
+  assert.match(b.session.message, /another window/)
+  a.asleep = false
+  a.next = net.now
+  a.session.setAway(false)
+  await run(net, [a, b], 1000)
+  a.session.setReady()
+  b.session.setReady()
+  assert.ok(await run(net, [a, b], 6000, () => b.session.phase === 'live'))
+})
+
+test('a host that freezes for a moment does not leave the guest behind for the round', async () => {
+  const { net, a, b, pages } = await live({ delay: 35, jitter: 15, rate: 22, seed: 3 })
+  a.play = b.play = () => ({ keys: set('KeyA') })
+  await run(net, pages, 2000)
+  a.next = net.now + 1000
+  await run(net, pages, 4000)
+  let worst = 0
+  await run(net, pages, 3000, () => {
+    if (b.session.phase === 'live') worst = Math.max(worst, b.session.unacknowledged)
+    return false
+  })
+  assert.ok(worst < 48, `still ${worst} commands behind`)
+})

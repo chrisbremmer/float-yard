@@ -160,6 +160,12 @@ abstract class Seated implements Session {
   protected attach(room: NamedRoom) {
     this.room = room
     this.read.clear()
+    // Frames stop in a hidden tab and its timers slow to a crawl. News from the
+    // other player still arrives, so answer that. A friend can then join while
+    // the host is off sending them the link.
+    room.onPeers(() => {
+      if (this.away && !this.ended) this.update(this.now())
+    })
   }
 
   update(now: number) {
@@ -785,7 +791,9 @@ export class GuestSession extends Seated {
     }
     if (!this.welcomed) {
       const waited = now - this.seenHost
-      if (now - this.remote.heard > gone || waited > gone) this.end('The host is not responding.')
+      // Still in the room but silent: their tab is asleep, not gone.
+      if (now - this.remote.heard > quiet && this.listed()) this.message = 'The host is in another window. Waiting for them…'
+      else if (waited > gone) this.end('The host is not responding.')
       else if (this.snap) this.message = 'The host is back. Rejoining…'
       return
     }

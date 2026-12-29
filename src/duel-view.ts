@@ -74,7 +74,8 @@ export class DuelView {
     // A prediction the host never confirmed was wrong. Forget it.
     while (this.predicted.length && time - this.predicted[0] > 1.5) {
       this.predicted.shift()
-      this.tally.refused++
+      if (s.phase === 'live') this.tally.refused++
+      else this.tally.spent++
     }
     if (time - this.feedAt > 4 && this.feed.length) {
       this.feed.shift()
@@ -84,6 +85,7 @@ export class DuelView {
       if (s.phase === 'live' && this.phase === 'countdown') this.audio.play('go')
       if (s.phase === 'countdown') {
         this.beeped = 9
+        this.tally.spent += this.predicted.length
         this.predicted.length = 0
         this.avatar.reset()
         this.fx.reset()
@@ -91,8 +93,6 @@ export class DuelView {
       if (s.phase === 'over') {
         const won = s.score[s.seat] > s.score[1 - s.seat]
         this.audio.play(won ? 'win' : 'lose')
-        // Free the mouse for Rematch and Leave.
-        if (document.pointerLockElement) document.exitPointerLock()
       }
       this.phase = s.phase
     }
@@ -128,9 +128,12 @@ export class DuelView {
     else this.theirs(e)
     if (e.type === 'kill') {
       const won = e.seat === s.seat
-      // Still unanswered: fired while the news of this kill was on its way.
-      this.tally.spent += this.predicted.length
-      this.predicted.length = 0
+      // Still unanswered: fired while the news of this kill was on its way. When
+      // I am the one who died, a last hit may yet count, so keep waiting.
+      if (won) {
+        this.tally.spent += this.predicted.length
+        this.predicted.length = 0
+      }
       this.feed.push((won ? 'YOU|RIVAL' : 'RIVAL|YOU') + (e.head ? '|head' : ''))
       if (this.feed.length > 4) this.feed.shift()
       this.feedAt = this.time

@@ -49,6 +49,7 @@ class SimRoom {
   relaying = false
   lastSend = -Infinity
   lastRelay = -Infinity
+  watchers = new Set()
   listeners = new Map()
   closed = false
   constructor(net, name, peer, person) {
@@ -70,8 +71,9 @@ class SimRoom {
   onConnection() {
     return () => {}
   }
-  onPeers() {
-    return () => {}
+  onPeers(fn) {
+    this.watchers.add(fn)
+    return () => this.watchers.delete(fn)
   }
   peers() {
     return this.view ?? (this.view = [...this.entries.values()].map((e) => e.peer))
@@ -81,6 +83,7 @@ class SimRoom {
     const peer = { peer: from.peer, by: null, isMe: from.person === this.person, sameTab: me, kind: 'viewer', guest: false }
     this.entries.set(from.peer, { rev, peer: Object.freeze({ ...peer, presence, updatedAt: this.net.now }) })
     this.view = null
+    if (!me) for (const fn of this.watchers) fn({})
   }
   async presence(patch) {
     if (this.closed) throw Object.assign(Error('left'), { code: 'invalid_argument' })

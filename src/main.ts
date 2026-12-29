@@ -39,8 +39,7 @@ let rifle = new Rifle(),
 let active = false,
   dragMode = false,
   practice = true,
-  trigger = false,
-  spaceTap = false
+  trigger = false
 let sensitivity = 0.002,
   volume = 0.7,
   muted = false
@@ -51,6 +50,8 @@ let elapsed = 0,
   land = 0,
   stride = 0,
   foot = 1
+// Keys that went down since the last step. A tap counts even if it's over.
+const tapped = new Set<string>()
 const clinks: number[] = []
 let duel: DuelView | null = null,
   session: Session | null = null
@@ -66,7 +67,8 @@ function notify(message: string) {
 }
 function clear() {
   keys.clear()
-  trigger = spaceTap = pressed = reloading = false
+  tapped.clear()
+  trigger = pressed = reloading = false
   // A duel's player belongs to its command history. Never edit it from here.
   if (session) return
   player.jumpHeld = false
@@ -127,7 +129,7 @@ help.addEventListener('click', toggleHelp)
 view.addEventListener('mousedown', (e) => {
   if (e.button !== 0 || !help.hidden) return
   if (document.pointerLockElement !== view) {
-    void capture()
+    if (!deciding()) void capture()
     return
   }
   start()
@@ -138,7 +140,7 @@ window.addEventListener('mouseup', (e) => {
   if (!e.button) trigger = false
 })
 document.addEventListener('pointerlockchange', () => {
-  clear()
+  // Keys already held when the mouse is caught stay held.
   if (document.pointerLockElement === view) {
     locked = true
     dragMode = false
@@ -146,6 +148,7 @@ document.addEventListener('pointerlockchange', () => {
     start()
     help.hidden = true
   } else {
+    clear()
     active = false
     render()
   }
@@ -192,7 +195,7 @@ window.addEventListener('keydown', (e) => {
   if (moves.includes(e.code)) {
     keys.add(e.code)
     start()
-    if (e.code === 'Space') spaceTap = true
+    if (e.code !== 'KeyF') tapped.add(e.code)
     if (e.code === 'KeyF') press()
     return
   }
@@ -314,15 +317,15 @@ function shoot(shot: Shot) {
 function tick() {
   const grounded = player.ground,
     vy = player.vy
-  const tap = spaceTap && !keys.has('Space')
-  if (tap) keys.add('Space')
+  const over = [...tapped].filter((code) => !keys.has(code))
+  for (const code of over) keys.add(code)
   let shot: Shot | undefined
   if (session) {
     shot = session.tick(keys, trigger || keys.has('KeyF'), pressed, reloading)
     pressed = reloading = false
   } else advance(player, keys)
-  if (tap) keys.delete('Space')
-  spaceTap = false
+  for (const code of over) keys.delete(code)
+  tapped.clear()
   elapsed += step
   const speed = Math.hypot(player.vx, player.vz)
   const weight = player.ground ? speed / 6 : 0
@@ -357,7 +360,7 @@ function tick() {
 function render() {
   look()
   sky.position.copy(camera.position)
-  if (!elapsed) for (const target of targets) target.update(0, false)
+  if (!elapsed && !session) for (const target of targets) target.update(0, false)
   poseWeapon(
     gun,
     elapsed,
@@ -470,6 +473,8 @@ openRoom().then(
   },
 )
 document.addEventListener('visibilitychange', () => session?.setAway(document.hidden))
+// Frames stop while hidden. Keep the seat, and keep answering whoever joins.
+setInterval(() => document.hidden && session?.update(performance.now()), 1000)
 // A refresh shouldn't cost you the match. The note is written only as a page
 // closes, so a duplicated tab never finds one and can't take your seat.
 const resumeKey = 'float-yard-resume'
@@ -491,24 +496,33 @@ function resume(room: Room) {
   } catch {}
 }
 
+// Between fights there are buttons to press and reasons to read, so the panel
+// stays up. The mouse is only held for them once you have said you're ready.
+const fighting = () =>
+  !!session && (session.link === 'up' || session.link === 'stalled') && session.phase !== 'waiting' && session.phase !== 'over'
+const deciding = () => !!session && !fighting() && (session.link === 'closed' || !session.ready[session.seat])
+
 function frame(now: number) {
   // A duel keeps running while the mouse is free. The rival doesn't wait.
   const dt = Math.min(session ? 0.25 : 0.1, Math.max(0, (now - last) / 1000))
   last = now
+  if (document.pointerLockElement && deciding()) document.exitPointerLock()
   lobby.show({
     online,
     note,
     yards: lobbyRoom && !session ? openYards(lobbyRoom) : [],
     session,
-    captured: document.pointerLockElement === view || (dragMode && active),
+    captured: (!session || fighting()) && (document.pointerLockElement === view || (dragMode && active)),
   })
   if (session && duel) {
-    session.update(now)
+    // Play first, then talk. A shot is judged against the rival as last drawn,
+    // the one you aimed at, and fresh input leaves in this same frame.
     debt += dt
     while (debt >= step) {
       tick()
       debt -= step
     }
+    session.update(now)
     duel.update(elapsed, dt)
     render()
   } else if (active && help.hidden) {

@@ -148,11 +148,12 @@ test('malformed commands are refused and old, duplicate and excessive ones canno
   // run on arrival, so the bound is total time spent, and nothing is dropped.
   for (let n = 1; n <= 1000; n++) submit([{ ...valid, n }, { ...valid, n }])
   submit([valid])
-  // 24 opening ticks of slack, plus one for each of the three steps so far
-  assert.equal(advance(d, 1).players[1].ack, 27)
+  // A full second of opening slack, so a host that stutters once doesn't leave
+  // the guest behind for good. After that, one command per step.
+  assert.equal(advance(d, 1).players[1].ack, 120)
   const later = advance(d, 100).players[1]
-  assert.equal(later.ack, 127)
-  assert.equal(later.gun.fired, 10) // rounds on commands 1, 15, … 127
+  assert.equal(later.ack, 220)
+  assert.equal(later.gun.fired, 16) // rounds on commands 1, 15, … 211
   // Nothing arrives after the queue: they stand still, with no invented steps.
   const drained = advance(d, 400).players[1]
   assert.equal(drained.ack, 240)
