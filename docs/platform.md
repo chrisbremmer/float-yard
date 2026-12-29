@@ -33,7 +33,7 @@ A later run played the real game by script over the live room, same Mac, two tab
 
 ## Pointer lock
 
-The live frame carries `allow-pointer-lock`. The live request was refused with `WrongDocumentError`, in a Chrome window that was not in front. The same sandbox attributes on a cross-origin frame in focused local Chrome allowed it, raw and plain. So it should work for a player, but it has **not been seen working live**. Keep drag-to-look as the fallback.
+Works on the live page, confirmed by a person playing it on 2026-12-29. Sound does too. The live frame carries `allow-pointer-lock`. Scripted tests were refused with `WrongDocumentError`, probably because their Chrome window was not in front. The game retries on every click and falls back to drag-to-look.
 
 ## Documented limits
 
