@@ -43,6 +43,20 @@ let active = false,
 let sensitivity = 0.002,
   volume = 0.7,
   muted = false
+// Your settings outlive a refresh, where the browser allows it.
+const settingsKey = 'float-yard-settings'
+try {
+  const saved = JSON.parse(localStorage.getItem(settingsKey) ?? '{}')
+  if (saved.sensitivity >= 0.0004 && saved.sensitivity <= 0.006) sensitivity = saved.sensitivity
+  if (saved.volume >= 0 && saved.volume <= 1) volume = saved.volume
+  muted = saved.muted === true
+} catch {}
+audio.setVolume(muted ? 0 : volume)
+function remember() {
+  try {
+    localStorage.setItem(settingsKey, JSON.stringify({ sensitivity, volume, muted }))
+  } catch {}
+}
 let elapsed = 0,
   last = 0,
   debt = 0,
@@ -148,7 +162,11 @@ document.addEventListener('pointerlockchange', () => {
     start()
     help.hidden = true
   } else {
+    // The mouse is free but your fingers may not be. In a duel a key you still
+    // hold keeps working, into the rematch too. Losing focus releases it.
+    const held = session ? [...keys] : []
     clear()
+    for (const code of held) keys.add(code)
     active = false
     render()
   }
@@ -159,13 +177,16 @@ document.addEventListener('mousemove', (e) => {
   player.pitch = T.MathUtils.clamp(player.pitch - e.movementY * sensitivity, -1.53, 1.53)
   start()
 })
+// Ctrl+W closes the tab outside macOS and no page can stop it, so Ctrl only
+// crouches where it is safe. C works everywhere.
+const mac = /Mac/.test(navigator.platform)
 const moves = [
   'KeyW',
   'KeyA',
   'KeyS',
   'KeyD',
   'KeyC',
-  'ControlLeft',
+  ...(mac ? ['ControlLeft'] : []),
   'Space',
   'ShiftLeft',
   'ShiftRight',
@@ -173,7 +194,8 @@ const moves = [
 ]
 window.addEventListener('keydown', (e) => {
   if (e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return
-  if (moves.includes(e.code) || e.code === 'Backspace') e.preventDefault()
+  // In a duel, Ctrl+R is someone crouching to reload, not asking for a refresh.
+  if (moves.includes(e.code) || e.code === 'Backspace' || (session && e.ctrlKey && e.code === 'KeyR')) e.preventDefault()
   if (e.repeat) return
   if (e.code === 'Escape') {
     clear()
@@ -236,6 +258,7 @@ window.addEventListener('keydown', (e) => {
         0.0004,
         0.006,
       )
+      remember()
       start()
       notify('Sensitivity ' + Math.round(sensitivity * 50000) + '%')
       break
@@ -248,6 +271,7 @@ window.addEventListener('keydown', (e) => {
         muted = false
       }
       audio.setVolume(muted ? 0 : volume)
+      remember()
       start()
       notify(muted ? 'Muted' : 'Volume ' + Math.round(volume * 100) + '%')
       break
@@ -491,7 +515,7 @@ function resume(room: Room) {
     sessionStorage.removeItem(resumeKey)
     if (!saved || Date.now() - saved.at > 20000 || !/^\d{6}$/.test(saved.code)) return
     const score: [number, number] = [Number(saved.score[0]) || 0, Number(saved.score[1]) || 0]
-    if (saved.seat === 1) enter(joinDuel(room, { code: saved.code, token: token() }))
+    if (saved.seat === 1) enter(joinDuel(room, { code: saved.code, token: token(), patient: true }))
     else enter(hostDuel(room, { gravity: saved.gravity, code: saved.code, score, token: token() }))
   } catch {}
 }

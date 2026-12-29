@@ -2,6 +2,7 @@ import type { Player } from './move'
 import type { Rifle } from './rifle'
 import type { Target } from './range'
 import type { Rival, Session } from './protocol'
+import { winningScore } from './duel'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#hud')!
 const c = canvas.getContext('2d')!
@@ -64,13 +65,26 @@ export const newScore = () => ({
   until: -1,
 })
 // Fit the 1086-line artboard to the window and return its size in artboard units.
+// The radar and everything around the crosshair use this scale.
+const fit = () => Math.min(canvas.height / 1086, canvas.width / 1050)
+function use(scale: number) {
+  c.resetTransform()
+  c.scale(scale, scale)
+  return { w: canvas.width / scale, h: canvas.height / scale }
+}
 function begin() {
   c.resetTransform()
   c.shadowBlur = 0
   c.clearRect(0, 0, canvas.width, canvas.height)
-  const scale = Math.min(canvas.height / 1086, canvas.width / 1050)
-  c.scale(scale, scale)
-  return { w: canvas.width / scale, h: canvas.height / scale }
+  return use(fit())
+}
+// Words and numbers never shrink below their size at 1280x720, and grow on
+// ultrawide screens, where the corners are far from the middle.
+function lettering(zoom: number) {
+  const { width, height } = canvas
+  const least = Math.min((720 / 1086) * devicePixelRatio, width / 760)
+  const wide = Math.min(1.3, width / height / (16 / 9))
+  return use(Math.max(fit(), least) * Math.max(zoom, wide))
 }
 function radar(p: Player, dots: { x: number; z: number }[]) {
   c.fillStyle = 'rgba(45,171,72,.39)'
@@ -148,12 +162,13 @@ export function drawHUD(
   targets: Target[],
   stats: ReturnType<typeof newScore>,
 ) {
-  const { w, h } = begin()
+  const board = begin()
   radar(
     p,
     targets.filter((t) => t.mesh.visible && t.hp > 0).map((t) => t.mesh.position),
   )
-  crosshair(w, h, p, gun, time - stats.lastHit < 0.1)
+  crosshair(board.w, board.h, p, gun, time - stats.lastHit < 0.1)
+  const { w, h } = lettering(1)
   amber()
   cross(h)
   c.save()
@@ -194,7 +209,7 @@ export type DuelView = {
   hurtAngle: number // bearing of the shooter in radians. 0 ahead, positive to the right
   feed: string[] // newest last. 'killer|victim' or 'killer|victim|head' draws the rifle
   rivalVisible: Rival | null // null keeps them off the radar
-  notice: string // shown large while a point or match is being decided
+  notice: string // shown large while a point is being decided
   until: number
 }
 
@@ -236,12 +251,23 @@ function feedLine(line: string, right: number, y: number) {
   outlined(killer, x - 64, y)
 }
 
+// The one fact worth knowing at 4 points: who can end it now.
+function matchPoint(mine: number, theirs: number) {
+  const last = winningScore - 1
+  if (mine === last && theirs === last) return 'NEXT POINT WINS'
+  return mine === last ? 'YOUR MATCH POINT' : theirs === last ? "RIVAL'S MATCH POINT" : ''
+}
+const controls = ['W A S D   move', 'SPACE     jump', 'C         crouch', 'R         reload', 'H         all controls']
+let openedAt = -100 // when the first point of a match went live
+
 export function drawDuelHUD(time: number, session: Session, view: DuelView) {
-  const { w, h } = begin()
-  const { player: p, gun, seat, phase } = session
+  let { w, h } = begin()
+  const { player: p, gun, seat, phase, link } = session
   const me = session.hp[seat],
     alive = me > 0
-  const playing = phase === 'live' || phase === 'down'
+  const mine = session.score[seat],
+    theirs = session.score[1 - seat]
+  const closed = link === 'closed'
 
   // Which way it came from: a wedge on a ring around the crosshair.
   const hurt = time - view.lastHurt
@@ -259,7 +285,7 @@ export function drawDuelHUD(time: number, session: Session, view: DuelView) {
   }
   radar(p, view.rivalVisible ? [view.rivalVisible] : [])
   const hit = time - view.lastHit
-  if (alive && phase !== 'over' && phase !== 'waiting') crosshair(w, h, p, gun, hit >= 0 && hit < 0.1)
+  if (alive && !closed && phase !== 'over' && phase !== 'waiting') crosshair(w, h, p, gun, hit >= 0 && hit < 0.1)
   if (hit >= 0 && hit < 0.22) {
     c.save()
     c.translate(w / 2, h / 2)
@@ -273,60 +299,74 @@ export function drawDuelHUD(time: number, session: Session, view: DuelView) {
     c.restore()
   }
 
-  amber()
-  if (me <= 27) c.fillStyle = c.strokeStyle = '#ff7048'
-  cross(h)
-  number(String(Math.max(0, Math.round(me))), 76, h - 55)
-  c.fillStyle = '#ffcb54'
-  magazine(w, h, gun)
-
-  c.textAlign = 'center'
-  c.font = 'bold 28px monospace'
-  c.fillStyle = '#ffcb54'
-  outlined(`YOU ${session.score[seat]} : ${session.score[1 - seat]} THEM`, w / 2, 44)
-
-  // Large lines sit above the crosshair and clear of the opponent's body.
-  // With the mouse free, the lobby panel already gives the result or reason.
-  const deciding = phase === 'down' || phase === 'over'
-  if (phase === 'countdown') {
-    const n = String(Math.max(1, Math.ceil(session.remaining)))
-    c.font = 'bold 92px monospace'
-    outlined(n, w / 2, h * 0.25 + 68)
-    c.font = 'bold 24px monospace'
-    c.fillStyle = '#ffe97e'
-    const [a, b] = session.score
-    outlined(a + b ? `ROUND ${a + b + 1}` : `FIRST TO FIVE · GRAVITY ${session.gravity}`, w / 2, h * 0.25 - 24)
-  } else if (deciding && view.active && view.notice && time < view.until) {
-    c.font = 'bold 38px monospace'
-    outlined(view.notice, w / 2, h * 0.27)
-  } else if (phase === 'paused' && view.active) {
-    c.font = 'bold 30px monospace'
-    outlined('PAUSED', w / 2, h * 0.27)
+  ;({ w, h } = lettering(1.2))
+  // Twice, for a dark edge: amber alone disappears against sand.
+  for (let i = 0; i < 2; i++) {
+    amber()
+    c.shadowColor = '#1b120b'
+    c.shadowBlur = 5 * devicePixelRatio
+    if (me <= 27) c.fillStyle = c.strokeStyle = '#ff7048'
+    cross(h)
+    number(String(Math.max(0, Math.round(me))), 76, h - 55)
+    c.fillStyle = '#ffcb54'
+    magazine(w, h, gun)
   }
-  c.font = 'bold 20px monospace'
-  c.fillStyle = '#ffe97e'
-  if (phase === 'paused' && view.active && session.message) outlined(session.message, w / 2, h * 0.27 + 36)
-  if (session.link === 'stalled' && phase !== 'paused') {
-    c.fillStyle = '#ff7048'
-    outlined('CONNECTION PROBLEM', w / 2, 78)
+  c.shadowBlur = 0
+
+  const middle = (text: string, size: number, y: number, color = '#ffcb54') => {
+    c.textAlign = 'center'
+    c.font = `bold ${size}px monospace`
+    c.fillStyle = color
+    outlined(text, w / 2, y)
   }
+  const pale = '#ffe97e',
+    red = '#ff7048'
+  const top = h * 0.27
+  if (phase !== 'waiting' || mine + theirs) middle(`YOU ${mine} : ${theirs} RIVAL`, 28, 44)
+  const edge = phase === 'over' || phase === 'down' ? '' : matchPoint(mine, theirs)
+  if (link === 'stalled' && phase !== 'paused') middle(session.message || 'Connection problem', 20, 78, red)
+  else if (edge && !closed) middle(edge, 24, 80, pale)
+
+  // Large lines sit above the crosshair and clear of the opponent's body. With
+  // the mouse free the lobby panel is up and has the details, so only headline.
+  if (closed) middle(phase === 'waiting' ? 'NOT CONNECTED' : 'DISCONNECTED', 38, top)
+  else if (phase === 'countdown') {
+    middle(String(Math.max(1, Math.ceil(session.remaining))), 92, h * 0.25 + 68)
+    middle(mine + theirs ? `ROUND ${mine + theirs + 1}` : `FIRST TO FIVE · GRAVITY ${session.gravity}`, 24, h * 0.25 - 24, pale)
+    if (!view.active) middle('CLICK TO PLAY', 28, h * 0.25 + 108)
+  } else if (phase === 'over') middle(mine > theirs ? 'YOU WIN' : 'YOU LOSE', 56, top)
+  else if (phase === 'paused') {
+    middle('PAUSED', 38, top)
+    if (view.active) {
+      if (session.message) middle(session.message, 20, top + 34, pale)
+      middle('This point will be replayed. Esc opens the menu.', 20, top + 62, pale)
+    }
+  } else if (phase === 'waiting') {
+    if (link === 'up' && session.ready[seat]) middle('WAITING…', 38, top)
+  } else if (!view.active) middle('CLICK TO PLAY', 38, top)
+  else if (phase === 'down' && view.notice && time < view.until) middle(view.notice, 38, top)
 
   c.textAlign = 'left'
-  c.fillStyle = '#ffe97e'
-  if (!deciding && time < view.until) outlined(view.notice, 24, h - 113)
-  if (!view.active && playing) outlined('Click to play   ·   H controls', 24, h - 82)
-  else if (view.dragMode && phase === 'countdown') outlined('Drag to look  ·  F to fire', 24, h - 82)
-  if (session.link === 'up' || session.link === 'stalled') {
+  c.font = 'bold 20px monospace'
+  c.fillStyle = pale
+  if (phase !== 'down' && phase !== 'over' && time < view.until) outlined(view.notice, 24, h - 113)
+  if (view.dragMode && phase === 'countdown') outlined('Drag to look  ·  F to fire', 24, h - 82)
+  // The first seconds of a match, low on the left, away from the fight.
+  if (phase !== 'live' || mine + theirs) openedAt = time
+  if (view.active && !closed && !(mine + theirs) && (phase === 'countdown' || (phase === 'live' && time - openedAt < 7)))
+    controls.forEach((line, i) => outlined(line, 24, h - 145 + (i - controls.length + 1) * 26))
+  if (link === 'up' || link === 'stalled') {
     // Slow or sparse updates turn the readout red. Otherwise it stays quiet.
     const poor = session.ping > 260 || session.rate < 8
-    c.font = 'bold 20px monospace'
-    c.fillStyle = poor ? '#ff7048' : '#ffe97e'
-    outlined(`${Math.round(session.ping)} ms${poor ? '  ' + Math.round(session.rate) + '/s' : ''}`, 208, 42)
+    c.fillStyle = poor ? red : pale
+    outlined(`${Math.round(session.ping)} ms${poor ? ' SLOW' : ''}`, (208 * fit()) / c.getTransform().a, 42)
   }
 
-  c.font = 'bold 20px monospace'
   view.feed.slice(-4).forEach((line, i) => feedLine(line, w - 24, 42 + i * 32))
-  c.fillStyle = '#ffe97e'
-  if (alive) reloading(w, h, gun)
+  c.fillStyle = pale
+  c.shadowColor = '#1b120b'
+  c.shadowBlur = 5 * devicePixelRatio
+  if (alive && !closed) reloading(w, h, gun)
+  c.shadowBlur = 0
   c.textAlign = 'left'
 }

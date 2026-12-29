@@ -111,6 +111,7 @@ export class DuelView {
     this.audio.play('shot')
     if (hit.part && hit.point && this.session.phase === 'live') {
       this.fx.flesh(time, this.end.set(hit.point.x, hit.point.y, hit.point.z))
+      this.avatar.hurt(hit.point.x - player.x, hit.point.z - player.z, hit.part === 'head')
       // The host has no wait: the verdict already came with the shot.
       if (this.session.seat === 1) {
         this.lastHit = time
@@ -133,6 +134,7 @@ export class DuelView {
       if (won) {
         this.tally.spent += this.predicted.length
         this.predicted.length = 0
+        this.recoil(!!e.head)
       }
       this.feed.push((won ? 'YOU|RIVAL' : 'RIVAL|YOU') + (e.head ? '|head' : ''))
       if (this.feed.length > 4) this.feed.shift()
@@ -145,6 +147,10 @@ export class DuelView {
       this.until = this.time + 1.6
     }
   }
+  // Knock them away from me. How they fall depends on the last hit.
+  private recoil(head = false) {
+    if (this.rival) this.avatar.hurt(this.rival.x - this.ear.x, this.rival.z - this.ear.z, head)
+  }
   private mine(e: DuelEvent) {
     if (e.type !== 'hit') return
     if (this.session.seat === 1 && this.predicted.shift() !== undefined) {
@@ -152,6 +158,7 @@ export class DuelView {
       return
     }
     this.tally.late++
+    if (this.session.seat === 1) this.recoil(e.head)
     this.lastHit = this.time
     this.audio.play(e.head ? 'head' : 'hit')
   }

@@ -29,22 +29,17 @@ const seats = [0, 1] as const
 
 type Record = { pose: Pose; tick: number }
 
-function fighter(right: boolean, gravity: number): Fighter {
-  const p = spawn()
-  // Mirrored through the central pillar, 16.4 m apart. The right flank of the
-  // yard sits 2.9 m nearer the camp than the left, so both spawns follow it:
-  // each stands 2.25 m from the foot of its own ramp.
-  const side = right ? 1 : -1
-  const dx = 8.08,
-    dz = 1.45
-  Object.assign(p, {
-    x: 1.43 + side * dx,
-    y: 0,
-    z: -20.3 + side * dz,
-    yaw: Math.atan2(side * dx, side * dz),
-    pitch: 0,
-    gravity,
-  })
+// Left and right starting places on the sand, each pair hidden from the other
+// by a pillar. Scripted duels came out within a few points of even on all three
+// at every gravity. Three pairs against two sides: six points cover every case.
+export const starts = [
+  [[-6.65, -21.75], [9.51, -18.85]], // across the yard, each 2.25 m from its own ramp
+  [[-3, -10], [5.9, -31.6]], // the long diagonal
+  [[-9, -13], [9, -9.1]], // in front of the camp
+] as const
+
+function fighter([x, z]: readonly [number, number], [tx, tz]: readonly [number, number], gravity: number): Fighter {
+  const p = Object.assign(spawn(), { x, y: 0, z, yaw: Math.atan2(x - tx, z - tz), pitch: 0, gravity })
   return { p, gun: new Rifle(), hp: 100, ack: 0, dead: false }
 }
 
@@ -101,7 +96,7 @@ export class Duel {
   private channels = [channel(), channel()]
   private events: DuelEvent[] = []
   private lastId = 0
-  private reverse = false
+  private points = 0 // awarded so far, which decides the places and the sides
   // When each player died, on the clock their killer's shot was issued.
   private died: [number, number] = [Infinity, Infinity]
   private verdict = 0 // tick at which the contested window closes
@@ -110,6 +105,7 @@ export class Duel {
   constructor(gravity = 400, score: [number, number] = [0, 0]) {
     this.gravity = [400, 700, 800].includes(gravity) ? gravity : 400
     this.score = score.every((n) => Number.isInteger(n) && n >= 0) ? [score[0], score[1]] : [0, 0]
+    this.points = this.score[0] + this.score[1]
     this.players = this.line()
   }
 
@@ -137,10 +133,12 @@ export class Duel {
     this.begin(firstCountdown)
   }
 
-  // A hidden or silent page. The point is replayed, never awarded.
+  // A hidden or silent page. An unfinished point is replayed, never awarded.
   pause(on: boolean) {
     if (on) {
       if (this.phase !== 'countdown' && this.phase !== 'live' && this.phase !== 'down') return
+      // A kill stands. Hiding or reloading must not take it back.
+      if (this.phase === 'down' && !this.decided) this.decide()
       if (this.finished) this.end()
       else this.phase = 'paused'
     } else if (this.phase === 'paused') this.begin(firstCountdown)
@@ -156,7 +154,9 @@ export class Duel {
   }
 
   private line(): [Fighter, Fighter] {
-    return [fighter(this.reverse, this.gravity), fighter(!this.reverse, this.gravity)]
+    const pair = starts[this.points % starts.length],
+      side = this.points % 2
+    return [fighter(pair[side], pair[1 - side], this.gravity), fighter(pair[1 - side], pair[side], this.gravity)]
   }
 
   private begin(countdown: number) {
@@ -277,7 +277,7 @@ export class Duel {
     this.emit({ type: 'point', seat, t: seat ? this.players[1].ack : this.tick, ...(draw && { draw }) })
     if (draw) return
     this.score[seat]++
-    this.reverse = !this.reverse
+    this.points++
   }
 
   step() {

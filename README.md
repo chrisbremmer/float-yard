@@ -10,9 +10,9 @@ Both players need a desktop browser and must be signed in to Claude.
 
 1. Open the Artifact. One player clicks **Host Duel**, after picking the gravity.
 2. The other opens the same page and clicks the yard in the list, or types its six digits and clicks **Join Duel**.
-3. Both click **Ready**. That also captures the mouse. First to five wins and sides swap after every point. Then Rematch.
+3. Both click **Ready**. That also captures the mouse. First to five wins, and you start from a different place every point. Then Rematch.
 
-Esc frees the mouse. Switching tabs pauses the match, and coming back replays the point. After a refresh you get your seat back.
+Esc frees the mouse. Switching tabs pauses the match, and coming back replays the point. After a refresh you get your seat back. After a longer dropout the host keeps the score for 15 minutes.
 
 ![The lobby with one player ready](docs/lobby.png)
 

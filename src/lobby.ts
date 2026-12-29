@@ -1,6 +1,6 @@
 import type { Session } from './protocol.ts'
 
-export type Yard = { code: string; gravity: number; players: number; mine: boolean }
+export type Yard = { code: string; gravity: number; players: number; mine: boolean; differs?: true }
 export type LobbyState = {
   online: 'connecting' | 'yes' | 'no'
   note: string
@@ -18,12 +18,28 @@ type Handlers = {
 export const spaced = (code: string) => code.replace(/^(\d{3})(\d{3})$/, '$1 $2')
 export const digits = (text: string) => text.replace(/\D/g, '').slice(0, 6)
 
+// What the panel remembers of a session: who won each point, and whether a
+// rival has been and gone. An incomplete record, after a refresh, stays empty.
+export const blank = () => ({ of: null as Session | null, run: '', met: false, left: false })
+export function follow(past: ReturnType<typeof blank>, s: Session | null) {
+  if (past.of !== s) Object.assign(past, blank(), { of: s })
+  if (!s) return
+  if (s.link === 'up') past.met = true
+  past.left = past.met && s.link === 'waiting'
+  const mine = s.score[s.seat],
+    total = mine + s.score[1 - s.seat]
+  if (total === past.run.length) return
+  const wins = past.run.split('W').length - 1
+  if (total === past.run.length + 1 && (mine === wins || mine === wins + 1)) past.run += mine > wins ? 'W' : 'L'
+  else past.run = ''
+}
+
 // Everything the panel says, worked out without a page. '' hides a line.
-export function describe(s: LobbyState) {
+export function describe(s: LobbyState, past = blank()) {
   const game = s.session
   const view = {
     phase: game ? game.phase : 'range',
-    title: 'DUELS',
+    title: 'TWO-PLAYER DUELS',
     code: '',
     seats: '',
     line: s.note,
@@ -46,11 +62,15 @@ export function describe(s: LobbyState) {
   view.leave = 'LEAVE'
   view.line = game.message
   view.title = seat ? 'THEIR YARD' : 'YOUR YARD'
+  const mine = score[seat],
+    theirs = score[1 - seat]
+  const tally = `YOU ${mine} : ${theirs} RIVAL`
   if (link === 'closed') {
-    view.title = 'DISCONNECTED'
+    view.title = phase === 'waiting' ? 'NOT CONNECTED' : 'DISCONNECTED'
+    if (mine + theirs) view.seats = tally
     view.line ||= 'The connection closed.'
     view.warn = true
-    view.leave = 'BACK TO RANGE'
+    view.leave = 'BACK TO DUELS'
     return view
   }
   // Mid-match and on the result screen nobody needs to read it out.
@@ -59,34 +79,44 @@ export function describe(s: LobbyState) {
   if (link === 'joining') {
     view.title = 'JOINING'
     view.line ||= 'Looking for the host…'
+    view.leave = 'CANCEL'
     return view
   }
   if (link === 'stalled') {
     view.warn = true
     view.line ||= 'Connection problem. Waiting for updates…'
   }
-  const mine = score[seat],
-    theirs = score[1 - seat]
-  const status = (i: number) => (ready[i] ? 'ready' : 'not ready')
-  const seats = `YOU   ${status(seat)}\nTHEM  ${link === 'waiting' ? 'empty seat' : status(1 - seat)}`
+  const status = (i: number) => (ready[i] ? 'READY' : 'not ready')
+  const seats = `YOU    ${status(seat)}\nRIVAL  ${link === 'waiting' ? 'empty seat' : status(1 - seat)}`
   if (phase === 'waiting' || link === 'waiting') {
     view.seats = seats
-    if (mine + theirs) view.seats += `\nSCORE ${mine} : ${theirs}`
-    view.ready = ready[seat] ? 'READY. WAITING' : 'READY'
+    if (mine + theirs) view.seats += '\n' + tally
+    view.ready = link === 'waiting' ? 'NO RIVAL YET' : ready[seat] ? "YOU'RE READY" : 'READY'
     view.canReady = !ready[seat] && link === 'up'
-    if (link === 'waiting') view.line ||= 'Friend opens this same page and picks your yard, or types the code.'
-    else view.line ||= 'First to five.'
+    if (link === 'waiting')
+      view.line ||= past.left
+        ? 'Your rival left. The yard is open again with the same code.'
+        : 'Your friend opens this same page and picks your yard, or types the code.'
+    else
+      view.line ||= ready[seat]
+        ? 'Starts when your rival is ready. Esc frees the mouse.'
+        : ready[1 - seat]
+          ? 'Your rival is waiting. Press READY to start.'
+          : 'First to five. Starts when you are both ready.'
   } else if (phase === 'over') {
     view.title = mine > theirs ? 'YOU WIN' : 'YOU LOSE'
-    view.seats = `SCORE ${mine} : ${theirs}`
-    if (ready[1 - seat]) view.seats += '\nThey want a rematch'
-    view.ready = ready[seat] ? 'WAITING FOR THEM' : 'REMATCH'
+    view.seats = tally
+    if (past.run) view.seats += '\nPoints ' + [...past.run].join(' ')
+    if (ready[seat]) view.line ||= 'Starts when your rival agrees. Esc frees the mouse.'
+    else if (ready[1 - seat]) view.line ||= 'Your rival wants a rematch.'
+    view.ready = ready[seat] ? 'REMATCH ASKED' : 'REMATCH'
     view.canReady = !ready[seat] && link === 'up'
   } else {
     view.title = phase === 'paused' ? 'PAUSED' : 'MATCH ON'
-    view.seats = `SCORE ${mine} : ${theirs}`
-    if (phase === 'paused') view.line ||= game.rivalAway ? 'They switched away. Waiting…' : 'Waiting…'
-    else view.line ||= 'Click the yard to play. Esc frees the mouse.'
+    view.seats = tally
+    view.leave = 'LEAVE MATCH'
+    if (phase === 'paused') view.line ||= game.rivalAway ? 'Your rival switched away. Waiting…' : 'Waiting…'
+    else view.line ||= 'Still running! Click the game to play. H shows the controls.'
   }
   return view
 }
@@ -114,6 +144,7 @@ export function createLobby(on: Handlers) {
   }
   const root = el('section', 'lobby')
   root.setAttribute('aria-label', 'Duels')
+  root.tabIndex = -1
   const title = el('h2')
   const code = el('p', 'code')
   const seats = el('p', 'seats')
@@ -123,9 +154,9 @@ export function createLobby(on: Handlers) {
   const browse = el('div')
   let gravity = 400
   const host = button('host', 'HOST DUEL', () => on.host(gravity), 'main')
-  const pull = button('gravity', 'GRAV 400', () => {
+  const pull = button('gravity', 'GRAVITY 400', () => {
     gravity = gravities[(gravities.indexOf(gravity) + 1) % gravities.length]
-    pull.textContent = 'GRAV ' + gravity
+    pull.textContent = 'GRAVITY ' + gravity
   })
   pull.title = 'Change gravity for the yard you host'
   const hostRow = el('div', '', '', 'row')
@@ -170,7 +201,7 @@ export function createLobby(on: Handlers) {
     if (e.target === room) {
       if (e.code === 'Escape') room.blur()
       e.stopPropagation()
-    } else if (['Space', 'Enter', 'NumpadEnter', 'Tab'].includes(e.code)) e.stopPropagation()
+    } else if (e.target !== root && ['Space', 'Enter', 'NumpadEnter', 'Tab'].includes(e.code)) e.stopPropagation()
   })
 
   const rows = new Map<string, { row: HTMLButtonElement; name: HTMLElement; info: HTMLElement }>()
@@ -190,12 +221,13 @@ export function createLobby(on: Handlers) {
         rows.set(y.code, r)
       }
       const full = y.players >= 2
-      r.name.textContent = spaced(y.code) + (y.mine ? ' (you)' : '')
-      r.info.textContent = `g${y.gravity}  ${full ? 'FULL' : y.players + '/2'}`
+      r.name.textContent = spaced(y.code) + (y.mine ? ' yours' : '')
+      // Still clickable: joining explains what to do about the versions.
+      r.info.textContent = y.differs ? 'other version' : `grav ${y.gravity}  ${full ? 'FULL' : 'JOIN'}`
       r.row.disabled = full
       r.row.setAttribute(
         'aria-label',
-        `Join yard ${y.code}, gravity ${y.gravity}, ${full ? 'full' : y.players + ' of 2 players'}`,
+        `Join yard ${y.code}, gravity ${y.gravity}, ${y.differs ? 'different version' : full ? 'full' : y.players + ' of 2 players'}`,
       )
     }
   }
@@ -204,15 +236,18 @@ export function createLobby(on: Handlers) {
     e.textContent = text
     e.hidden = !text
   }
+  const past = blank()
   let last = '',
     lastYards = '',
     wasBrowsing = false
   function show(state: LobbyState) {
-    const v = describe(state)
+    follow(past, state.session)
+    const v = describe(state, past)
     const key = JSON.stringify([v, state.captured])
     if (key !== last) {
       last = key
       document.body.dataset.phase = v.phase
+      const focused = root.contains(document.activeElement)
       root.hidden = state.captured
       put(title, v.title)
       put(code, v.code)
@@ -230,6 +265,8 @@ export function createLobby(on: Handlers) {
         join.disabled = true
       }
       wasBrowsing = v.browse
+      // A keyboard user whose button just went away carries on from here.
+      if (focused && !root.hidden && !(document.activeElement as HTMLElement)?.checkVisibility()) root.focus()
     }
     const open = JSON.stringify(state.yards)
     if (open !== lastYards) {

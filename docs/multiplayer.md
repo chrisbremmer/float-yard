@@ -24,11 +24,16 @@ So: every packet must stand alone, carry well over 100 ms of motion, and repeat 
 5. **You hit what you saw.** The page steps the game before it reads the network, so the stamp is the frame that was on screen. Every shot carries the opponent's timeline position on the shooter's screen. The Duel rewinds to that pose, for both seats alike, by at most 96 ticks (800 ms).
 6. **Earlier shot wins.** A kill opens a 36 tick window. A shot issued before the shooter died still counts when it arrives late. Within 6 ticks of each other is a trade and the point is replayed. This removes most of the host's advantage.
 7. **Events are exactly-once**: numbered, repeated until acknowledged, deduplicated by id.
-8. **Hidden pages pause the match.** Browsers throttle them, and a hidden host would freeze the world. A hidden page still answers when the other player's updates arrive, so a friend can join while the host is off sending the link. Coming back replays the point with a fresh countdown and the score intact.
+8. **Hidden pages pause the match.** Browsers throttle them, and a hidden host would freeze the world. A hidden page still answers when the other player's updates arrive, so a friend can join while the host is off sending the link. Coming back replays the point with a fresh countdown and the score intact. If someone has just been killed, that point is settled first.
+9. **A long silence costs the seat, not the score.** After 20 s the seat opens. For 15 minutes the host remembers who left and the score, and restores both if that player returns. The guest keeps trying by itself.
+10. **A room the platform ends is joined again** under the same code, with backoff, for up to 60 s. The match carries on.
+11. **Both pages must share the rules.** Bump `version` in `wire.ts` whenever movement, the rifle, the arena or a packet changes. Yards on another version are listed as different and can't be joined.
 
 ## Round flow
 
-`waiting` → both ready → `countdown` (3 s first round, 1.5 s after) → `live` → first death → `down` (1.25 s, verdict after 0.3 s) → `countdown` on swapped sides, or `over` at five → both ready again → rematch.
+`waiting` → both ready → `countdown` (3 s first round, 1.5 s after) → `live` → first death → `down` (1.25 s, verdict after 0.3 s) → `countdown` at the next start places, or `over` at five → both ready again → rematch.
+There are three pairs of start places. The number of points played picks the pair and who gets which end, so six points give each player every place once.
+
 `paused` replaces any of countdown, live or down while a player is away or silent, then returns to `countdown`.
 
 ## Files

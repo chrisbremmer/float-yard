@@ -6,7 +6,7 @@ import { cast } from '../src/ballistics.ts'
 import { spawn } from '../src/move.ts'
 import { Rifle } from '../src/rifle.ts'
 import { packHost, packInputs, readGuest, readHost, settle, unpackInputs, version } from '../src/wire.ts'
-import { Page, SimNet, run, seeded } from './helpers/sim-room.mjs'
+import { liveLink, Page, SimNet, run, seeded } from './helpers/sim-room.mjs'
 
 const verbose = !!process.env.NET_REPORT
 const options = (net, token, extra = {}) => ({
@@ -199,6 +199,23 @@ test('interpolates through the shortest yaw arc and reports exactly what it drew
   assert.equal(playback.sample().x, 1)
 })
 
+test('after a half-second hitch the rival hurries back instead of teleporting', () => {
+  const playback = new Playback()
+  const pose = (t) => ({ ...spawn(), t, x: t, reload: -1 })
+  const send = (now) => playback.push(Array.from({ length: 60 }, (_, i) => pose(Math.round(now * 0.12) - 59 + i)), now)
+  let last = 0,
+    worst = 0
+  for (let now = 1000; now < 6000; now += 10) {
+    if (now % 40 === 0 && (now < 3000 || now > 3480)) send(now)
+    playback.advance(now)
+    const { x } = playback.sample()
+    if (now > 1500) worst = Math.max(worst, x - last)
+    last = x
+  }
+  assert.ok(worst < 1.2 * 2, `moved ${worst} ticks in a 1.2 tick frame`)
+  assert.ok(Math.abs(6000 * 0.12 - last - playback.delay * 0.12) < 4, 'and is current again')
+})
+
 test('an advertised yard is found, seats a friend and closes behind them', async () => {
   const net = new SimNet({ delay: 30 })
   const a = host(net)
@@ -236,7 +253,7 @@ test('an unknown code, a bad code and another version each say why', async () =>
   await old.presence({ d: { k: 'h', v: version + 1, r: 1 } })
   const b = guest(net, 'b2')
   await run(net, [b], 500)
-  assert.equal(b.session.message, 'Refresh the page: the versions differ.')
+  assert.match(b.session.message, /different version.*share the latest version, then both refresh/)
 })
 
 test('two hosts never share a code, even when they open together', async () => {
@@ -368,6 +385,9 @@ test('a reloaded host brings the match back; a missing one ends it', async () =>
   assert.ok(await run(net, [back, b], 5000, () => b.session.phase === 'live'))
   crash(net, back, 'a2')
   await run(net, [b], 21000)
+  assert.equal(b.session.link, 'joining')
+  assert.equal(b.session.message, 'Waiting for the host to come back…')
+  await run(net, [b], 15 * 60000)
   assert.equal(b.session.link, 'closed')
   assert.equal(b.session.message, 'The host left.')
 })
@@ -439,8 +459,9 @@ const conditions = [
   { delay: 250, loss: 5, jitter: 40 },
   { delay: 60, loss: 3, jitter: 45, irregular: 0.8 },
   { delay: 40, loss: 2, jitter: 10, rate: 9 },
+  { ...liveLink, loss: 0 },
 ]
-const label = (c) => `${c.delay} ms ±${c.jitter}, ${c.loss}% loss, ${c.rate ?? 14.5}/s${c.irregular ? ' irregular' : ''}`
+const label = (c) => c.hold ? 'the live link' : `${c.delay} ms ±${c.jitter}, ${c.loss}% loss, ${c.rate ?? 14.5}/s${c.irregular ? ' irregular' : ''}`
 
 for (const [i, c] of conditions.entries())
   test(`every command counts once: ${label(c)}`, async () => {
@@ -486,10 +507,15 @@ for (const [i, c] of conditions.entries())
     a.play = hunt(7 + i)
     b.play = hunt(107 + i)
     const claimed = []
+    let grazes = 0
     b.onTick = (shot) => {
       const s = b.session
       if (!shot || s.rival().dead || !cast(s.player, s.gun, shot, s.rival()).part) return
-      claimed.push([s.epoch, s.sequence, net.now])
+      // Rounding in the packet moves the figure a few millimetres, so a shot
+      // that only brushed it can miss the exact pose. Count those apart.
+      const exact = a.session.duel.rewind(0, Math.round(s.rival().t * 4) / 4)
+      if (cast(s.player, s.gun, shot, exact).part) claimed.push([s.epoch, s.sequence, net.now])
+      else grazes++
     }
     assert.ok(await run(net, pages, 200000, () => pages.every((p) => p.session.phase === 'over')), 'finished')
     await run(net, pages, 600)
@@ -509,7 +535,8 @@ for (const [i, c] of conditions.entries())
       return !kill || kill.seen - when > c.delay + 180
     })
     if (c.delay <= 150) assert.equal(refused.length, 0)
-    if (verbose) console.log(label(c), '| score', a.session.score.join('-'), '| guest hits seen', claimed.length, 'refused with both alive', refused.length)
+    assert.ok(grazes <= 1 + claimed.length * 0.03, `${grazes} grazes`)
+    if (verbose) console.log(label(c), '| score', a.session.score.join('-'), '| guest hits seen', claimed.length, 'refused with both alive', refused.length, 'grazes', grazes)
     a.play = b.play = () => ({})
     a.session.setReady()
     await run(net, pages, 1500)
@@ -568,4 +595,153 @@ test('leaving and clicking the same yard again at once gets the seat back', asyn
     assert.equal(again.session.link, 'up', `${pause} ms later`)
     assert.equal(a.session.link, 'up')
   }
+})
+
+test('the live link model matches what was measured live', () => {
+  const gaps = [],
+    trips = []
+  for (let seed = 1; seed <= 12; seed++) {
+    const net = new SimNet({ ...liveLink, seed })
+    const rooms = [net.open('a'), net.open('b')]
+    rooms.forEach((room, i) => {
+      let last = 0,
+        echo = 0,
+        heard = 0
+      room.onPeers(() => {
+        const p = room.peers().find((q) => !q.sameTab)?.presence
+        if (!p?.q) return
+        if (last) gaps.push(net.now - last)
+        last = net.now
+        heard = p.q
+        if (p.e > echo) trips.push(net.now - (echo = p.e))
+      })
+      for (let t = 1000 + i * 2; t < 16000; t += 4) net.at(t, () => room.presence({ q: net.now, e: heard }))
+    })
+    net.advance(16000)
+  }
+  const q = (list, f) => list.sort((a, b) => a - b)[Math.floor((list.length - 1) * f)]
+  const near = (a, b, by) => assert.ok(Math.abs(a - b) <= by, `${a} is not within ${by} of ${b}`)
+  near(gaps.length / 12 / 2 / 15, 22.9, 1)
+  near(q(gaps, 0.5), 41, 4)
+  near(q(gaps, 0.95), 117, 8)
+  near(q(trips, 0.5), 107, 8)
+  near(q(trips, 0.95), 188, 10)
+})
+
+test('a room the platform ends is joined again with the match intact', async () => {
+  for (const seat of [0, 1])
+    for (const tell of [true, false]) {
+      const { net, a, b, pages } = await live({ delay: 40, seed: 2 })
+      a.session.duel.score = [3, 2]
+      const mine = pages[seat]
+      net.refuse = true
+      mine.session.room.collapse(tell)
+      await run(net, pages, 6000)
+      assert.match(mine.session.message, /Reconnecting/)
+      assert.equal(mine.session.link, 'stalled')
+      net.refuse = false
+      assert.ok(await run(net, pages, 15000, () => pages.every((p) => p.session.link === 'up' && p.session.phase === 'live')), `seat ${seat}`)
+      assert.deepEqual([...b.session.score], [3, 2])
+      assert.equal(a.session.code, '123456')
+      // The new label is the one that counts as present.
+      assert.ok(pages.every((p) => p.session.listed()))
+    }
+})
+
+test('a room that stays gone closes the yard and withdraws it from the list', async () => {
+  const { net, a, b, pages } = await live({ delay: 40 })
+  const visitor = net.open('cc')
+  await run(net, pages, 200)
+  assert.equal(openYards(visitor).length, 1)
+  net.refuse = true
+  a.session.room.collapse()
+  await run(net, pages, 50000)
+  assert.equal(a.session.link, 'stalled')
+  await run(net, pages, 15000)
+  assert.equal(a.session.link, 'closed')
+  assert.match(a.session.message, /Lost the connection/)
+  assert.deepEqual(openYards(visitor), [])
+  assert.equal(b.session.link, 'joining')
+})
+
+test('a refused update is not a lost room, and an old session never touches its successor', async () => {
+  const { net, b, pages } = await live({ delay: 40 })
+  const { room } = b.session
+  const send = room.presence
+  room.presence = async () => {
+    throw Object.assign(Error('bad'), { code: 'invalid_argument' })
+  }
+  await run(net, pages, 300)
+  room.presence = send
+  assert.equal(b.session.room, room)
+  // It dies, and the player clicks the yard again before the retry runs.
+  room.collapse()
+  b.session.leave()
+  const lobby = net.members.get('lobby').get('bb')
+  const again = new Page(net, joinDuel(lobby, options(net, 'guest-token', { code: '123456' })))
+  await run(net, [pages[0], b, again], 4000)
+  assert.equal(b.session.link, 'closed')
+  assert.equal(again.session.link, 'up')
+  assert.equal(again.session.room.closed, false)
+})
+
+test('a long sleep on either side keeps the score, and a stranger starts fresh', async () => {
+  for (const seat of [0, 1]) {
+    const { net, a, b, pages } = await live({ delay: 40, seed: 4 })
+    a.session.duel.score = [3, 2]
+    await run(net, pages, 500)
+    const sleeper = pages[seat],
+      peer = seat ? 'bb' : 'aa'
+    sleeper.asleep = true
+    net.cut.add(peer)
+    await run(net, pages, 600000)
+    if (seat) assert.match(a.session.message, /dropped out/)
+    else assert.match(b.session.message, /Waiting for/)
+    sleeper.asleep = false
+    sleeper.next = sleeper.last = net.now
+    net.cut.delete(peer)
+    assert.ok(await run(net, pages, 6000, () => pages.every((p) => p.session.link === 'up')), `seat ${seat}: ${b.session.message}`)
+    await run(net, pages, 300)
+    for (const p of pages) assert.deepEqual([...p.session.score], [3, 2])
+    a.session.setReady()
+    b.session.setReady()
+    assert.ok(await run(net, pages, 6000, () => pages.every((p) => p.session.phase === 'live')))
+  }
+  const { net, a, b } = await live({ delay: 40 })
+  a.session.duel.score = [1, 4]
+  crash(net, b, 'bb')
+  await run(net, [a], 25000)
+  const stranger = guest(net, 'cc', 'someone-else')
+  assert.ok(await run(net, [a, stranger], 3000, () => stranger.session.link === 'up'))
+  assert.deepEqual([...stranger.session.score], [0, 0])
+  stranger.session.leave()
+  await run(net, [a, stranger], 1000)
+  const back = guest(net, 'b2')
+  assert.ok(await run(net, [a, back], 3000, () => back.session.link === 'up'))
+  assert.deepEqual([...back.session.score], [1, 4])
+})
+
+test('a patient guest waits for a host who is still loading', async () => {
+  const net = new SimNet({ delay: 40 })
+  const b = guest(net, 'bb', 'guest-token', { patient: true })
+  await run(net, [b], 20000)
+  assert.equal(b.session.link, 'joining')
+  assert.equal(b.session.message, 'Waiting for the host to come back…')
+  const a = host(net, 'aa', { score: [2, 1] })
+  assert.ok(await run(net, [a, b], 4000, () => b.session.link === 'up'))
+  assert.deepEqual([...b.session.score], [2, 1])
+  const alone = guest(new SimNet(), 'bb', 'guest-token', { patient: true })
+  await run(alone.net, [alone], 59000)
+  assert.equal(alone.session.link, 'joining')
+  await run(alone.net, [alone], 2000)
+  assert.equal(alone.session.message, 'The host did not come back.')
+})
+
+test('a yard run by another build is listed as different', async () => {
+  const net = new SimNet()
+  const visitor = net.open('cc')
+  await net.open('old').presence({ yard: { v: version + 1, code: '222222', gravity: 700, open: 1 } })
+  await net.open('odd').presence({ yard: { v: 'x', code: '333333', gravity: 700, open: 1 } })
+  net.advance(net.now + 300)
+  assert.deepEqual(openYards(visitor), [{ code: '222222', gravity: 700, players: 1, mine: false, differs: true }])
 })

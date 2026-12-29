@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { describe, digits, spaced } from '../src/lobby.ts'
+import { blank, describe, digits, follow, spaced } from '../src/lobby.ts'
 import { duration, render, spatial } from '../src/audio.ts'
 
 const session = (extra = {}) => ({
@@ -36,8 +36,42 @@ test('result and rematch are told from this seat', () => {
   assert.equal(inYard({ phase: 'over', score: [5, 3] }).title, 'YOU WIN')
   const guest = inYard({ phase: 'over', score: [5, 3], seat: 1, ready: [true, false] })
   assert.equal(guest.title, 'YOU LOSE')
-  assert.match(guest.seats, /SCORE 3 : 5\nThey want a rematch/)
+  assert.match(guest.seats, /YOU 3 : 5 RIVAL/)
+  assert.match(guest.line, /wants a rematch/)
   assert.deepEqual([guest.ready, guest.canReady], ['REMATCH', true])
+})
+
+test('the result lists who won each point, and says nothing it did not see', () => {
+  const play = (scores, seat) => {
+    const past = blank(),
+      s = session({ seat, phase: 'live' })
+    for (const score of scores) follow(past, Object.assign(s, { score }))
+    return describe(state({ session: Object.assign(s, { phase: 'over' }) }), past).seats
+  }
+  const match = [[0, 0], [1, 0], [1, 0], [1, 1], [2, 1], [3, 1], [4, 1], [5, 1]]
+  assert.match(play(match, 0), /Points W L W W W W$/)
+  assert.match(play(match, 1), /Points L W L L L L$/)
+  assert.match(play([...match, [0, 0], [0, 1]], 0), /Points L$/) // a rematch starts over
+  assert.doesNotMatch(play([[3, 1], [4, 1], [5, 1]], 0), /Points/) // joined the record late
+})
+
+test('a rival who left is told apart from one who never came', () => {
+  const past = blank(),
+    s = session({ link: 'waiting' })
+  follow(past, s)
+  assert.match(describe(state({ session: s }), past).line, /types the code/)
+  follow(past, Object.assign(s, { link: 'up' }))
+  follow(past, Object.assign(s, { link: 'waiting' }))
+  assert.match(describe(state({ session: s }), past).line, /rival left/)
+  follow(past, session({ link: 'waiting' }))
+  assert.equal(past.left, false)
+})
+
+test('a failed join is not called a disconnection, and one button calls the player', () => {
+  assert.equal(inYard({ link: 'closed' }).title, 'NOT CONNECTED')
+  assert.equal(inYard({ link: 'closed', phase: 'live' }).title, 'DISCONNECTED')
+  assert.equal(inYard({ link: 'waiting' }).ready, 'NO RIVAL YET')
+  assert.match(inYard({ ready: [false, true] }).line, /Press READY/)
 })
 
 test('every link and phase has a way out, and session messages win', () => {

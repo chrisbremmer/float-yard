@@ -26,6 +26,10 @@ const quiet = 1500 // silence that counts as an interruption
 const gone = 20000 // and silence that ends it
 const claimFor = 1000
 const findFor = 6000
+const patience = 60000 // for a host who was there a moment ago, or a lost room
+const remember = 15 * 60000 // how long a dropped player can still come back
+// Errors that mean the room itself is gone, not that one update was refused.
+const fatal = ['not_permitted', 'limit_reached', 'upstream_error']
 
 type Options = {
   token: string // private to this browser tab. Survives a reload, not a new tab
@@ -34,18 +38,22 @@ type Options = {
   later?: (run: () => void, ms: number) => void
 }
 export type HostOptions = Options & { gravity: number; code?: string; score?: [number, number] }
-export type JoinOptions = Options & { code: string }
+// `patient` is for coming back to a yard we know: the host may be reloading too.
+export type JoinOptions = Options & { code: string; patient?: boolean }
 
+const howToMatch = 'Whoever shared this page must share the latest version, then both refresh.'
+const comeBack = 'Waiting for the host to come back…'
 const clean = (code: string) => code.replace(/\D/g, '')
 const yard = (code: string) => 'yard-' + code
 
 // Yards other pages advertise in the lobby room. Untrusted, like all presence.
+// `differs` marks one run by another build, which this page can't join.
 export function openYards(room: Pick<Room, 'peers'>) {
-  const list: { code: string; gravity: number; players: 1 | 2; mine: boolean }[] = []
+  const list: { code: string; gravity: number; players: 1 | 2; mine: boolean; differs?: true }[] = []
   for (const peer of room.peers()) {
     if (peer.sameTab) continue
     const ad = peer.presence?.yard as Record<string, unknown> | undefined
-    if (!ad || typeof ad !== 'object' || ad.v !== version) continue
+    if (!ad || typeof ad !== 'object' || !Number.isInteger(ad.v)) continue
     if (typeof ad.code !== 'string' || !/^\d{6}$/.test(ad.code)) continue
     if (![400, 700, 800].includes(ad.gravity as number) || list.some((y) => y.code === ad.code)) continue
     list.push({
@@ -53,6 +61,7 @@ export function openYards(room: Pick<Room, 'peers'>) {
       gravity: ad.gravity as number,
       players: ad.open === 0 ? 2 : 1,
       mine: !!peer.isMe,
+      ...(ad.v !== version && { differs: true as const }),
     })
   }
   return list.slice(0, 20)
@@ -100,7 +109,7 @@ abstract class Seated implements Session {
   protected readonly random: () => number
   protected readonly later: (run: () => void, ms: number) => void
   protected readonly user: string
-  protected readonly visit: string
+  protected visit: string
   protected readonly playback = new Playback()
   protected room: NamedRoom | null = null
   protected exitRoom = () => {}
@@ -128,8 +137,11 @@ abstract class Seated implements Session {
     this.random = options.random ?? Math.random
     this.later = options.later ?? ((run, ms) => void setTimeout(run, ms))
     this.user = fingerprint(options.token)
-    this.visit = Math.floor(this.random() * 2 ** 48).toString(36) + Math.floor(this.random() * 2 ** 24).toString(36)
+    this.visit = this.newVisit()
     this.clock = this.now()
+  }
+  protected newVisit() {
+    return Math.floor(this.random() * 2 ** 48).toString(36) + Math.floor(this.random() * 2 ** 24).toString(36)
   }
 
   // ---- shared read model
@@ -162,8 +174,14 @@ abstract class Seated implements Session {
   abstract tick(k: ReadonlySet<string>, trigger: boolean, press: boolean, reload: boolean): Shot | undefined
   abstract setReady(): void
 
+  private lobbyRoom: Room | null = null
   private rooms: Map<string, Seated> | null = null
+  private stopPeers = () => {}
+  private attachedAt = 0
+  private lostAt = -1 // when the room ended under us, until it holds again
+  private tries = 0
   protected enter(lobby: Room, name: string) {
+    this.lobbyRoom = lobby
     this.rooms = holders.get(lobby) ?? new Map()
     holders.set(lobby, this.rooms)
     this.rooms.set(name, this)
@@ -179,23 +197,58 @@ abstract class Seated implements Session {
     this.exitRoom = exit
     this.room = room
     this.read.clear()
+    this.attachedAt = this.clock
+    if (this.lostAt >= 0) this.wake(this.clock)
     // Frames stop in a hidden tab and its timers slow to a crawl. News from the
     // other player still arrives, so answer that. A friend can then join while
     // the host is off sending them the link.
-    room.onPeers(() => {
-      if (this.away && !this.ended) this.update(this.now())
-    })
+    this.stopPeers = room.onPeers(
+      () => {
+        if (this.away && !this.ended) this.update(this.now())
+      },
+      () => this.lose(room),
+    )
+  }
+
+  // The platform can end a named room. The match lives on this page, so go back
+  // in under the same name and carry on.
+  protected get cut() {
+    return !this.room && this.lostAt >= 0
+  }
+  private lose(room: NamedRoom) {
+    if (this.ended || this.room !== room) return
+    this.stopPeers()
+    this.room = null
+    if (this.lostAt < 0) this.lostAt = this.clock
+    this.retry()
+  }
+  private retry() {
+    this.later(() => {
+      if (this.ended || this.room) return
+      const name = yard(this.code)
+      const holder = this.rooms?.get(name)
+      if (holder && holder !== this) return this.end('Opened again on this page.')
+      this.enter(this.lobbyRoom!, name).then(
+        ({ room, exit }) => (this.ended ? exit() : this.attach(room, exit)),
+        () => this.retry(),
+      )
+    }, Math.min(8000, 250 * 2 ** this.tries++))
   }
 
   update(now: number) {
     const dt = Math.max(0, now - this.clock)
     this.clock = now
     if (dt > 500) this.wake(now)
-    if (this.ended || !this.room) {
+    if (this.cut && now - this.lostAt > patience) this.end('Lost the connection to this yard. Open it again to play.')
+    if (this.ended || (!this.room && !this.cut)) {
       this.settleCamera(dt)
       return
     }
-    for (const peer of this.room.peers()) {
+    if (this.room && this.lostAt >= 0 && now - this.attachedAt > 5000) {
+      this.lostAt = -1
+      this.tries = 0
+    }
+    for (const peer of this.room?.peers() ?? []) {
       if (this.ended) return
       // The room hands back the same object until something new arrives.
       const data = peer.presence?.d
@@ -219,6 +272,7 @@ abstract class Seated implements Session {
   // This page slept. The other side wasn't silent, we weren't listening.
   protected wake(now: number) {
     if (this.remote.visit) this.remote.heard = now
+    if (this.cut) this.lostAt = now
   }
 
   private settleCamera(dt: number) {
@@ -230,7 +284,8 @@ abstract class Seated implements Session {
   }
 
   protected publish() {
-    if (!this.room) return
+    const { room } = this
+    if (!room) return
     this.rev++
     this.lastSend = this.clock
     const packet = this.packet()
@@ -239,7 +294,9 @@ abstract class Seated implements Session {
     this.stats.bytes = bytes
     this.stats.maxBytes = Math.max(this.stats.maxBytes, bytes)
     // A rejected update is one more lost packet. The next one repeats it all.
-    this.room.presence({ d: packet }).catch(() => {})
+    room.presence({ d: packet }).catch((e) => {
+      if (fatal.includes(e?.code)) this.lose(room)
+    })
   }
 
   protected head() {
@@ -257,13 +314,14 @@ abstract class Seated implements Session {
   }
 
   // Accept a packet's envelope once, newest revision only.
-  protected fresh(p: GuestPacket | HostPacket): boolean {
+  protected fresh(p: GuestPacket | HostPacket, peer: string): boolean {
     const r = this.remote
     if (p.r <= r.rev) {
       if (p.r < r.rev) this.stats.stale++
       return false
     }
     r.rev = p.r
+    r.peer = peer // new after a reconnect
     r.q = p.q
     r.heard = this.clock
     this.rivalAway = p.h === 1
@@ -356,7 +414,6 @@ abstract class Seated implements Session {
     this.ended = true
     this.link = 'closed'
     this.message = message
-    if (!this.room) return
     this.publish()
     // Give the goodbye a few send intervals to leave before the presence clears.
     this.later(this.exitRoom, 250)
@@ -376,6 +433,8 @@ export class HostSession extends Seated {
   private joinedAt = -1
   private guest: { s: string; u: string } | null = null
   private retired = new Set<string>()
+  // Whoever dropped out last, so a closed laptop doesn't cost them the match.
+  private kept: { u: string; score: [number, number]; at: number } | null = null
   private poses: Pose[] = []
   private outgoing: DuelEvent[] = []
   private advert = ''
@@ -457,7 +516,7 @@ export class HostSession extends Seated {
       return
     }
     if (kind.v !== version) {
-      if (!this.guest) this.message = 'Your friend has a different version. Both refresh the page.'
+      if (!this.guest) this.message = 'Your friend has a different version. ' + howToMatch
       return
     }
     const p = readGuest(data)
@@ -469,6 +528,11 @@ export class HostSession extends Seated {
       // Same private token, new visit: a reload, or a duplicated tab taking over.
       if (this.guest) this.retired.add(this.guest.s)
       else {
+        const { kept } = this
+        if (kept?.u === p.u) {
+          if (this.clock - kept.at < remember) this.start(kept.score)
+          this.kept = null
+        }
         this.duel.connect(1)
         this.outgoing = []
       }
@@ -478,7 +542,7 @@ export class HostSession extends Seated {
       if (same && this.playing()) this.duel.pause(true)
       this.take()
     }
-    if (!this.fresh(p)) return
+    if (!this.fresh(p, peer)) return
     if (p.b) return this.vacate()
     if (p.m !== this.generation) return
     this.outgoing = this.outgoing.filter((e) => e.id > p.a)
@@ -491,16 +555,20 @@ export class HostSession extends Seated {
   }
 
   // The seat opens again. The next guest starts a new match.
-  private vacate() {
+  private vacate(dropped = false) {
+    if (dropped) this.kept = { u: this.guest!.u, score: this.duel.snapshot().score, at: this.clock }
     if (this.guest) this.retired.add(this.guest.s)
     this.guest = null
     this.follow('', '')
     this.generation++
     this.outgoing = []
-    this.duel = new Duel(this.gravitySetting)
+    this.start([0, 0])
+    this.take()
+  }
+  private start(score: [number, number]) {
+    this.duel = new Duel(this.gravitySetting, score)
     this.duel.connect(0)
     this.epoch = -1
-    this.take()
   }
 
   protected think() {
@@ -515,7 +583,7 @@ export class HostSession extends Seated {
     if (this.guest) {
       const silence = now - this.remote.heard
       // A hidden page stops talking but keeps its place in the room.
-      if (silence > gone && !(this.rivalAway && this.listed())) this.vacate()
+      if (silence > gone && !this.cut && !(this.rivalAway && this.listed())) this.vacate(true)
     }
     const broken = !!this.guest && now - this.remote.heard > quiet
     const hold = !!this.guest && (broken || this.rivalAway || this.away)
@@ -524,7 +592,8 @@ export class HostSession extends Seated {
     this.take()
     this.drain()
     this.link = !this.guest ? 'waiting' : broken && !this.rivalAway ? 'stalled' : 'up'
-    if (this.guest) {
+    if (this.cut) this.message = 'Connection lost. Reconnecting…'
+    else if (this.guest) {
       this.message = this.rivalAway
         ? 'Your friend is in another window. Paused.'
         : !broken
@@ -532,7 +601,9 @@ export class HostSession extends Seated {
           : this.listed()
             ? 'Connection interrupted. Paused.'
             : 'Your friend left. Holding the seat…'
-    } else if (!this.message.startsWith('Your friend has')) this.message = ''
+    } else if (this.kept && now - this.kept.at < remember)
+      this.message = 'Your friend dropped out. If they come back soon, the score does too.'
+    else if (!this.message.startsWith('Your friend has')) this.message = ''
     this.advertise()
     this.watch()
   }
@@ -629,6 +700,8 @@ export class GuestSession extends Seated {
   private generation = 0
   private hostUser = ''
   private welcomed = false
+  private played = false // seated here before, so worth waiting for
+  private readonly patient: boolean
   private wantsReady = false
   private lastEvent = 0
   private joinedAt = -1
@@ -639,7 +712,8 @@ export class GuestSession extends Seated {
 
   constructor(room: Room, options: JoinOptions) {
     super(clean(options.code), options)
-    this.message = 'Joining…'
+    this.patient = !!options.patient
+    this.message = this.patient ? comeBack : 'Joining…'
     if (this.code.length !== 6) {
       this.ended = true
       this.link = 'closed'
@@ -678,7 +752,7 @@ export class GuestSession extends Seated {
     const kind = peek(data)
     if (kind?.k !== 'h') return
     if (kind.v !== version) {
-      if (!this.welcomed) this.end('Refresh the page: the versions differ.')
+      if (!this.welcomed) this.end('The host has a different version. ' + howToMatch)
       return
     }
     const p = readHost(data)
@@ -697,7 +771,7 @@ export class GuestSession extends Seated {
       this.follow(peer, p.s)
       this.generation = -1
     }
-    if (!this.fresh(p)) return
+    if (!this.fresh(p, peer)) return
     if (p.b) return this.end('The host closed the yard.')
     if (!p.g || p.g.s !== this.visit) {
       if (p.g && p.g.u !== this.user) {
@@ -712,15 +786,26 @@ export class GuestSession extends Seated {
       if (p.g && this.welcomed) return this.end('Opened in another tab.')
       // The host gave up on us after a long silence, and will seat us again
       // only as a new visit.
-      if (!p.g && this.welcomed) return this.end('Disconnected for too long. Join again.')
+      if (!p.g && this.welcomed) {
+        this.visit = this.newVisit()
+        this.drift()
+      }
       return
     }
     if (!p.state) return
-    this.welcomed = true
+    this.welcomed = this.played = true
     this.receive(p, p.state)
   }
 
   private fullAt = -1
+
+  // Out of the match, but still knocking on the same yard.
+  private drift() {
+    this.welcomed = this.wantsReady = false
+    this.seenHost = this.clock
+    this.link = 'joining'
+    this.message = comeBack
+  }
 
   // Trip time without the wait for the other side's next send.
   protected timed(wire: number) {
@@ -802,21 +887,32 @@ export class GuestSession extends Seated {
 
   protected think() {
     const now = this.clock
+    if (this.cut) {
+      this.joinedAt = now
+      this.message = 'Connection lost. Reconnecting…'
+      if (this.welcomed) this.link = 'stalled'
+      return
+    }
     if (this.joinedAt < 0) this.joinedAt = now
     if (!this.remote.visit) {
-      if (now - this.joinedAt > findFor) this.end('No yard with that code.')
+      if (this.patient) this.message = comeBack
+      if (now - this.joinedAt > (this.patient ? patience : findFor))
+        this.end(this.patient ? 'The host did not come back.' : 'No yard with that code.')
       return
     }
     if (!this.welcomed) {
       const waited = now - this.seenHost
+      const silent = now - this.remote.heard > quiet
       // Still in the room but silent: their tab is asleep, not gone.
-      if (now - this.remote.heard > quiet && this.listed()) this.message = 'The host is in another window. Waiting for them…'
-      else if (waited > gone) this.end('The host is not responding.')
+      if (silent && this.listed()) this.message = 'The host is in another window. Waiting for them…'
+      else if (waited > (this.played ? remember : this.patient ? patience : gone))
+        this.end(this.played ? 'The host left.' : 'The host is not responding.')
+      else if (silent && (this.played || this.patient)) this.message = comeBack
       else if (this.snap) this.message = 'The host is back. Rejoining…'
       return
     }
     const silence = now - this.remote.heard
-    if (silence > gone && !(this.rivalAway && this.listed())) return this.end('The host left.')
+    if (silence > gone && !(this.rivalAway && this.listed())) return this.drift()
     const broken = silence > quiet && !this.rivalAway
     this.link = broken ? 'stalled' : 'up'
     this.message = this.rivalAway

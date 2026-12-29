@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import { volumes } from '../src/ballistics.ts'
 import { createAvatar, floorBelow } from '../src/avatar.ts'
+import { advance, spawn } from '../src/move.ts'
+import { blocks, height } from '../src/layout.ts'
 
 const base = {
   t: 0, x: -1, y: 0, z: -16, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, eye: 1.6, duck: false,
@@ -119,7 +121,7 @@ test('a body ends lying on whatever is below, from the ground or the air', () =>
     assert.equal(floorBelow(r.x, r.y, r.z), floor)
     const p = avatar.parts
     const box = bounds([p.torso, p.head, ...p.legs.flatMap((l) => [l.thigh, l.shin, l.boot])])
-    assert.ok(box.max.y - floor < 0.65, 'lies flat ' + (box.max.y - floor))
+    assert.ok(box.max.y - floor < 0.6, 'lies flat ' + (box.max.y - floor))
     assert.ok(Math.abs(box.min.y - floor) < 0.05, 'touches the floor ' + (box.min.y - floor))
     const back = bounds([p.torso]).min.y - floor
     assert.ok(back > -0.06 && back < 0.07, 'back rests on the floor ' + back)
@@ -140,9 +142,9 @@ test('extreme and hostile poses never produce NaN', () => {
 // Anatomy outside every volume is a hit the player sees but doesn't get.
 test('drawn body stays close to the hit volumes', () => {
   const poses = {
-    standing: [{}, 0.13], crouched: [crouch, 0.2], jumping: [{ ground: false, vy: 3, y: 1 }, 0.2],
-    falling: [{ ground: false, vy: -4, y: 1 }, 0.2], tucked: [{ ...crouch, ground: false, y: 1.4, tuck: 0.4 }, 0.2],
-    up: [{ pitch: 0.5 }, 0.2], down: [{ pitch: -0.5 }, 0.2],
+    standing: [{}, 0.07], crouched: [crouch, 0.1], jumping: [{ ground: false, vy: 3, y: 1 }, 0.14],
+    falling: [{ ground: false, vy: -4, y: 1 }, 0.11], tucked: [{ ...crouch, ground: false, y: 1.4, tuck: 0.4 }, 0.1],
+    up: [{ pitch: 0.5 }, 0.15], down: [{ pitch: -0.5 }, 0.13],
   }
   for (const [name, [pose, limit]] of Object.entries(poses)) {
     const avatar = createAvatar()
@@ -170,4 +172,132 @@ test('drawn body stays close to the hit volumes', () => {
     }
     if (process.env.REPORT) console.log(name, 'cm outside / % beyond 3 cm', JSON.stringify(out))
   }
+})
+
+// Everything below runs on the real movement code: starts, stops and landings.
+const keys = (...k) => new Set(k)
+function walkthrough(avatar, script, seconds, each) {
+  const p = Object.assign(spawn(), { x: -1, y: 0, z: -16, pitch: 0 })
+  for (let i = 0; i < seconds * 120; i++) {
+    advance(p, script(i / 120))
+    avatar.update({ ...base, ...p }, dt, i * dt)
+    each(p, i / 120)
+  }
+  return p
+}
+
+test('boots do not skate after stopping, landing or turning on the spot', () => {
+  for (const [name, script, from, to] of [
+    ['stop', (t) => (t < 0.5 ? keys('KeyW') : keys()), 1, 1.6],
+    ['land', (t) => (t < 0.02 ? keys('Space') : keys()), 1.35, 2],
+    ['rise', (t) => (t < 0.5 ? keys('KeyC') : keys()), 0.6, 1.2],
+  ]) {
+    const avatar = createAvatar()
+    const last = [null, null]
+    let slide = 0
+    walkthrough(avatar, script, to, (p, t) => {
+      boots(avatar).forEach((boot, k) => {
+        const at = boot.getWorldPosition(new T.Vector3())
+        const down = at.y < 0.114
+        if (t > from && down && last[k]) slide += Math.hypot(at.x - last[k].x, at.z - last[k].z)
+        last[k] = down ? at : null
+      })
+    })
+    assert.ok(slide < 0.02, `${name} skates ${slide} m`)
+  }
+})
+
+test('nothing in the figure jumps between frames through a run, a stop, a jump and a crouch', () => {
+  const avatar = createAvatar()
+  let last = null, worst = 0
+  walkthrough(avatar, (t) => (t < 0.5 ? keys('KeyW') : t < 0.9 ? keys('KeyD') : t < 1.4 ? keys() : t < 1.45 ? keys('Space') : t < 3.2 ? keys() : t < 3.6 ? keys('KeyC') : keys()), 4, (p) => {
+    const now = boots(avatar).map((b) => b.getWorldPosition(new T.Vector3()).sub(new T.Vector3(p.x, p.y, p.z)))
+    if (last) now.forEach((v, k) => (worst = Math.max(worst, v.distanceTo(last[k]))))
+    last = now
+  })
+  assert.ok(worst / dt < 20, `a boot moved at ${worst / dt} m/s`)
+})
+
+test('a hit jerks him without taking the head off its box, and then wears off', () => {
+  for (const [x, z] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) for (const skull of [false, true]) {
+    const avatar = createAvatar()
+    const r = settle(avatar, {})
+    const calm = avatar.muzzle(new T.Vector3())
+    avatar.hurt(x, z, skull)
+    avatar.update(r, dt, 0)
+    const at = heads(avatar).sub(new T.Vector3(r.x, r.y, r.z))
+    assert.ok(avatar.muzzle(new T.Vector3()).distanceTo(calm) > 0.04, 'visible')
+    assert.ok(Math.abs(at.x) < 0.12 && Math.abs(at.y - 1.61) < 0.09 && Math.abs(at.z + 0.21) < 0.12, `${x},${z} ${skull} ` + at.toArray())
+    settle(avatar, {}, 60)
+    assert.ok(avatar.muzzle(new T.Vector3()).distanceTo(calm) < 0.01)
+  }
+})
+
+test('he falls away from the shot, onto his back or his face, and drops the rifle', () => {
+  // Facing -Z. A round travelling +Z came from in front of him.
+  for (const [x, z, faceUp] of [[0, 1, true], [0, -1, false], [1, 0, true], [-1, 0, true]]) for (const skull of [false, true]) {
+    const avatar = createAvatar()
+    settle(avatar, {})
+    avatar.hurt(x, z, skull)
+    const r = settle(avatar, { dead: true }, 120)
+    const p = avatar.parts
+    const spread = bounds([p.torso, p.head, ...boots(avatar)])
+    const head = heads(avatar).sub(new T.Vector3(r.x, r.y, r.z)), feet = bounds(boots(avatar)).getCenter(new T.Vector3()).sub(new T.Vector3(r.x, r.y, r.z))
+    assert.ok((head.x - feet.x) * x + (head.z - feet.z) * z > 0.3, 'falls with the round')
+    const across = Math.abs(x) ? spread.max.z - spread.min.z : spread.max.x - spread.min.x
+    assert.ok(across > 1, 'the shooter sees his length ' + across)
+    const front = new T.Vector3(1, 0, 0).transformDirection(p.torso.matrixWorld).y
+    assert.ok(faceUp ? front > 0.8 : front < -0.8, `${x},${z} front points ${front}`)
+    const gun = bounds([p.rifle, p.magazine])
+    assert.ok(gun.max.y < 0.2 && gun.min.y > -0.05, 'rifle on the ground ' + gun.min.y + ' ' + gun.max.y)
+    settle(avatar, {}, 1)
+    assert.ok(avatar.muzzle(new T.Vector3()).y > 1.3, 'rifle back in his hands')
+  }
+})
+
+test('the same fall at any frame rate', () => {
+  const ends = [30, 60, 144].map((rate) => {
+    const avatar = createAvatar()
+    const r = { ...base, vx: 0, vz: -5 }
+    avatar.update(r, 1 / rate, 0)
+    avatar.hurt(0.2, 1, false)
+    r.dead = true
+    for (let i = 0; i <= rate; i++) avatar.update({ ...r, deadAge: i / rate }, 1 / rate, i / rate)
+    return heads(avatar)
+  })
+  for (const end of ends) assert.ok(end.distanceTo(ends[0]) < 0.03)
+})
+
+// Shot in every direction while pressed against walls, corners and edges.
+test('a body finds room to lie down instead of lying in a wall', () => {
+  let bad = 0, count = 0
+  const v = new T.Vector3()
+  for (const [sx, sz] of [[-2.6, -31], [5, -20], [-8.2, -14], [8, -12], [5, -30], [-12.6, -22.3], [12.6, -19.4], [0, -5]]) {
+    for (let a = 0; a < 6.28; a += 0.785) {
+      // Run into whatever is that way, as he would in a fight.
+      const at = Object.assign(spawn(), { x: sx, y: 0, z: sz, yaw: a + 2 })
+      for (let i = 0; i < 180; i++) advance(at, keys('KeyW'))
+      const { x, y, z } = at
+      const avatar = createAvatar()
+      settle(avatar, { x, y, z, yaw: a }, 2)
+      avatar.hurt(Math.sin(a), Math.cos(a), false)
+      settle(avatar, { x, y, z, yaw: a, dead: true }, 90)
+      const p = avatar.parts
+      let deep = 0
+      for (const mesh of [p.torso, p.head, ...p.legs.flatMap((l) => [l.thigh, l.shin, l.boot])]) {
+        const pos = mesh.geometry.attributes.position
+        for (let i = 0; i < pos.count; i += 3) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld)
+          for (const b of blocks) {
+            const c = Math.cos(b.angle ?? 0), s = Math.sin(b.angle ?? 0), dx = v.x - b.x, dz = v.z - b.z
+            if (v.y < b.y || v.y > height(b, v.z) - 0.1) continue
+            deep = Math.max(deep, Math.min(b.w / 2 - Math.abs(dx * c - dz * s), b.d / 2 - Math.abs(dx * s + dz * c)))
+          }
+        }
+      }
+      count++
+      if (deep > 0.05) bad++
+    }
+  }
+  assert.ok(bad <= count * 0.05, `${bad} of ${count} bodies in a wall`)
 })

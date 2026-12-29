@@ -33,6 +33,23 @@ function stamp(flame: boolean) {
   return texture
 }
 
+// A soft round cloud, tinted by its material.
+function cloud() {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 64
+  const c = canvas.getContext('2d')!
+  for (let i = 0; i < 9; i++) {
+    const x = 32 + 13 * Math.cos(i * 2.4) * (i % 3) * 0.5,
+      y = 32 + 13 * Math.sin(i * 2.4) * (i % 3) * 0.5
+    const grad = c.createRadialGradient(x, y, 1, x, y, 18)
+    grad.addColorStop(0, '#ffffff90')
+    grad.addColorStop(1, '#ffffff00')
+    c.fillStyle = grad
+    c.fillRect(0, 0, 64, 64)
+  }
+  return new T.CanvasTexture(canvas)
+}
+
 export function effects(scene: T.Scene, gun: T.Group, arms: T.Scene) {
   const flash = new T.Sprite(
     new T.SpriteMaterial({ map: stamp(true), depthWrite: false, blending: T.AdditiveBlending }),
@@ -112,6 +129,7 @@ export function effects(scene: T.Scene, gun: T.Group, arms: T.Scene) {
   scene.add(farFlash, streak)
   const path = new T.Vector3(),
     from = new T.Vector3(),
+    off = new T.Vector3(),
     forward = new T.Vector3(0, 0, 1)
   let rivalFired = -20,
     rivalShots = 0,
@@ -121,7 +139,16 @@ export function effects(scene: T.Scene, gun: T.Group, arms: T.Scene) {
     scene.add(mesh)
     return { mesh, origin: new T.Vector3(), v: new T.Vector3(), born: -20 }
   })
-  let puff = 0
+  // Chips and drops are a pixel wide across the yard. A brief cloud shows where
+  // the round went in.
+  const soft = cloud()
+  const clouds = Array.from({ length: 12 }, () => {
+    const mesh = new T.Sprite(new T.SpriteMaterial({ map: soft, transparent: true, depthWrite: false }))
+    scene.add(mesh)
+    return { mesh, born: -20, wet: false }
+  })
+  let puff = 0,
+    wisp = 0
   let index = 0,
     particle = 0,
     count = 0,
@@ -131,7 +158,7 @@ export function effects(scene: T.Scene, gun: T.Group, arms: T.Scene) {
     rivalFired = -20
     rivalShots = 0
     flash.visible = farFlash.visible = streak.visible = false
-    for (const p of [...shells, ...chips, ...puffs]) {
+    for (const p of [...shells, ...chips, ...puffs, ...clouds]) {
       p.born = -20
       p.mesh.visible = false
     }
@@ -153,12 +180,21 @@ export function effects(scene: T.Scene, gun: T.Group, arms: T.Scene) {
     mark.quaternion.setFromUnitVectors(forward, normal)
     mark.rotateZ(Math.random() * 6.28)
     mark.visible = true
+    burst(t, off.copy(point).addScaledVector(normal, 0.09), false)
     for (let i = 0; i < 9; i++) {
       const p = chips[particle++ % chips.length]
       p.born = t
       p.origin.copy(mark.position)
       p.v.randomDirection().multiplyScalar(1.8).addScaledVector(normal, 2.1)
     }
+  }
+  function burst(t: number, point: T.Vector3, wet: boolean) {
+    const p = clouds[wisp++ % clouds.length]
+    p.born = t
+    p.wet = wet
+    p.mesh.position.copy(point)
+    p.mesh.material.color.setHex(wet ? 0x8c1a12 : 0xc9ab80)
+    p.mesh.material.rotation = Math.random() * 6.28
   }
   // Pass a normal only when the round struck a wall. Misses into the sky and
   // body hits still flash and streak.
@@ -175,6 +211,7 @@ export function effects(scene: T.Scene, gun: T.Group, arms: T.Scene) {
     if (normal) scar(t, end, normal)
   }
   function flesh(t: number, point: T.Vector3) {
+    burst(t, point, true)
     for (let i = 0; i < 7; i++) {
       const p = puffs[puff++ % puffs.length]
       p.born = t
@@ -203,6 +240,14 @@ export function effects(scene: T.Scene, gun: T.Group, arms: T.Scene) {
       mesh.position.y -= 5 * age * age
       mesh.scale.setScalar(2.1 * (1 - age / 0.3))
       mesh.rotation.set(age * 9, age * 12, 0)
+    }
+    for (const { mesh, born, wet } of clouds) {
+      const age = (t - born) / (wet ? 0.2 : 0.32)
+      mesh.visible = age < 1
+      if (!mesh.visible) continue
+      const spread = 1 - (1 - age) ** 2
+      mesh.scale.setScalar(wet ? 0.16 + 0.26 * spread : 0.14 + 0.4 * spread)
+      mesh.material.opacity = (wet ? 0.9 : 0.55) * (1 - age)
     }
     const since = t - fired
     flash.visible = since < 0.052

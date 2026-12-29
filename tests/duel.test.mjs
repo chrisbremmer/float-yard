@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Duel, rewindTicks, contestTicks } from '../src/duel.ts'
+import { Duel, rewindTicks, contestTicks, starts } from '../src/duel.ts'
 import { volumes, wallDistance } from '../src/ballistics.ts'
+import { advance as step } from '../src/move.ts'
 import { mask, simulate } from '../src/protocol.ts'
 
 const first = 360 // opening countdown, 3 s. Was 240 before rounds got a 'down' phase.
@@ -52,11 +53,29 @@ function sight(from, to, part = 'head') {
   return { yaw: Math.atan2(-x, -z), pitch: Math.atan2(y, Math.hypot(x, z)) }
 }
 const target = (state, seat, part) => sight(state.players[seat].p, state.players[1 - seat].p, part)
+const visible = (from, to) =>
+  volumes(to).every((v) => {
+    const { yaw, pitch } = sight(from, to, v.part)
+    const d = Math.hypot(to.x + v.z * Math.sin(to.yaw) - from.x, to.z + v.z * Math.cos(to.yaw) - from.z)
+    const o = { x: from.x, y: from.y + from.eye, z: from.z }
+    return wallDistance(o, { x: -Math.sin(yaw) * d, y: Math.tan(pitch) * d, z: -Math.cos(yaw) * d }) >= 1
+  })
 // Strafe out from behind the pillar until each stands still in plain sight.
+// Which way that is depends on the pair.
 function exposed(d) {
   let state = d.snapshot()
   while (state.phase !== 'live') state = advance(d, 1)
-  for (let i = 0; i < 100; i++) state = both(d, i < 50 ? [{ keys: 2 }, { keys: 8 }] : [{}, {}])
+  const ways = [['KeyA', 'KeyD'], ['KeyD', 'KeyA'], ['KeyD', 'KeyD'], ['KeyA', 'KeyA']]
+  const way = ways.find((keys) => {
+    const [a, b] = state.players.map(({ p }, seat) => {
+      const q = { ...p }
+      for (let i = 0; i < 100; i++) step(q, new Set(i < 50 ? [keys[seat]] : []))
+      return q
+    })
+    return visible(a, b) && visible(b, a)
+  })
+  for (let i = 0; i < 100; i++) state = both(d, way.map((k) => ({ keys: i < 50 ? mask(new Set([k])) : 0 })))
+  assert.ok(visible(state.players[0].p, state.players[1].p) && visible(state.players[1].p, state.players[0].p))
   d.drain()
   return state
 }
@@ -101,27 +120,57 @@ test('both seats must ready, countdown discards commands, spawn cover stops bull
   assert.deepEqual(d.drain(), [])
 })
 
-test('spawns are hidden, level, equally far from their own ramp and swap cleanly', () => {
-  const [a, b] = match().snapshot().players.map((f) => f.p)
-  // Nothing of either body is visible from the other's eye.
-  for (const [from, to] of [
-    [a, b],
-    [b, a],
-  ])
-    for (const v of volumes(to))
-      for (const side of [-0.5, 0, 0.5])
-        for (const up of [0.01, 0.5, 0.99]) {
-          const c = Math.cos(to.yaw),
-            s = Math.sin(to.yaw)
-          const x = to.x + side * v.w * c + v.z * s - from.x,
-            y = to.y + v.y + up * v.h - from.y - from.eye,
-            z = to.z + v.z * c - side * v.w * s - from.z
-          assert.ok(wallDistance({ x: from.x, y: from.y + from.eye, z: from.z }, { x, y, z }) < 1)
+test('every pair of starts is hidden, on open sand, faces across and steps out on equal terms', () => {
+  for (const gravity of [400, 700, 800])
+    for (let n = 0; n < starts.length * 2; n++) {
+      const [a, b] = match(gravity, n < 5 ? [n, 0] : [4, 1]).snapshot().players.map((f) => f.p)
+      const out = []
+      for (const [from, to] of [
+        [a, b],
+        [b, a],
+      ]) {
+        // Nothing of either body is visible from the other's eye.
+        for (const v of volumes(to))
+          for (const side of [-0.5, 0, 0.5])
+            for (const up of [0.01, 0.5, 0.99]) {
+              const c = Math.cos(to.yaw),
+                s = Math.sin(to.yaw)
+              const x = to.x + side * v.w * c + v.z * s - from.x,
+                y = to.y + v.y + up * v.h - from.y - from.eye,
+                z = to.z + v.z * c - side * v.w * s - from.z
+              assert.ok(wallDistance({ x: from.x, y: from.y + from.eye, z: from.z }, { x, y, z }) < 1)
+            }
+        assert.ok(from.ground && from.y === 0 && from.gravity === gravity)
+        assert.ok(Math.abs(Math.sin(from.yaw - Math.atan2(from.x - to.x, from.z - to.z))) < 1e-9)
+        // Room to move at once, whichever way they go
+        for (let i = 0; i < 8; i++) {
+          const p = { ...from, yaw: (i * Math.PI) / 4 }
+          for (let t = 0; t < 24; t++) step(p, new Set(['KeyW']))
+          assert.ok(Math.hypot(p.x - from.x, p.z - from.z) > 0.65)
         }
-  // Feet of the two ramps
-  const left = Math.hypot(a.x + 5.75, a.z + 24),
-    right = Math.hypot(b.x - 9.55, b.z + 21.1)
-  assert.ok(Math.abs(left - right) < 0.2, left + ' vs ' + right)
+        // Whoever strafes right sees the other, who stands still, about as soon.
+        const p = { ...from }
+        let t = 0
+        while (!visible(p, to) && t < 240) step(p, new Set(['KeyD'])), t++
+        out.push(t)
+      }
+      assert.ok(out.every((t) => t > 24 && t < 90) && Math.abs(out[0] - out[1]) <= 18, n + ': ' + out)
+    }
+})
+
+test('six points give each player both ends of every pair', () => {
+  const d = match()
+  const seen = []
+  for (let n = 0; n < 6; n++) {
+    const [a, b] = d.snapshot().players.map((f) => f.p)
+    seen.push([a.x, a.z].join())
+    assert.ok(starts.some((s) => s.flat().sort().join() === [a.x, a.z, b.x, b.z].sort().join()))
+    // A host that reloads mid-match deals the same places from the score alone.
+    const { score } = d.snapshot()
+    assert.deepEqual(new Duel(400, score).snapshot().players.map((f) => f.p), [a, b])
+    win(d, n % 2)
+  }
+  assert.deepEqual([...seen].sort(), starts.flat().map((s) => s.join()).sort())
 })
 
 test('malformed commands are refused and old, duplicate and excessive ones cannot accelerate play', () => {
@@ -409,16 +458,38 @@ test('pause replays the point with sides and score intact', () => {
     assert.deepEqual(back.score, [1, 0])
     assert.deepEqual(back.players.map((f) => f.p.x), sides)
   }
-  // Pausing over a body before the verdict must not award it.
-  const state = exposed(d)
-  send(d, state, 0, { press: true, ...target(state, 0) })
-  d.step()
-  d.pause(true)
-  d.pause(false)
-  assert.deepEqual(d.snapshot().score, [1, 0])
   const idle = new Duel()
   idle.pause(true)
   assert.equal(idle.snapshot().phase, 'waiting')
+})
+
+test('a pause cannot take back a kill, and a trade stays a draw', () => {
+  for (const seat of [0, 1])
+    for (const score of [[0, 0], [4, 4]]) {
+      const d = match(400, score)
+      const state = exposed(d)
+      const { epoch } = state
+      send(d, state, seat, { press: true, ...target(state, seat) })
+      assert.equal(advance(d, 1).phase, 'down')
+      d.pause(true) // the loser hides within 0.3 s of dying
+      const won = [...score]
+      won[seat]++
+      assert.deepEqual(d.snapshot().score, won)
+      assert.equal(d.snapshot().phase, score[0] ? 'over' : 'paused')
+      d.pause(true)
+      d.pause(false)
+      assert.deepEqual(d.snapshot().score, won)
+      assert.equal(d.snapshot().epoch, score[0] ? epoch : epoch + 1)
+      assert.equal(d.drain().filter((e) => e.type === 'point').length, 1)
+    }
+  const d = match(400, [4, 4])
+  const state = exposed(d)
+  for (const seat of [0, 1]) send(d, state, seat, { press: true, ...target(state, seat) })
+  assert.deepEqual(advance(d, 1).players.map((f) => f.dead), [true, true])
+  d.pause(true)
+  assert.equal(d.snapshot().phase, 'paused')
+  assert.deepEqual(d.snapshot().score, [4, 4])
+  assert.equal(d.drain().find((e) => e.type === 'point').draw, true)
 })
 
 test('pausing after the deciding point still ends the match', () => {

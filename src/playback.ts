@@ -1,6 +1,6 @@
 import type { Pose } from './protocol.ts'
 
-// Plays a remote timeline back slightly in the past. Updates arrive about 15
+// Plays a remote timeline back slightly in the past. Updates arrive about 22
 // times a second in uneven bursts, each holding several poses. The delay grows
 // or shrinks to whatever this connection needs, too slowly to notice.
 const perMs = 120 / 1000
@@ -97,9 +97,12 @@ export class Playback {
     } else {
       const natural = this.position + dt * perMs
       const error = target - natural
-      // Within 12% of real speed, a correction reads as ordinary movement.
-      const nudge = Math.max(-0.12, Math.min(0.12, error / 24)) * dt * perMs
-      const next = Math.abs(error) > 48 ? target : natural + nudge
+      // Within 12% of real speed, a correction reads as ordinary movement. After
+      // a hitch, hurry instead of teleporting. After a real outage, jump: being
+      // slow to catch up there costs more shots than the jump does.
+      const cap = Math.max(0.12, 0.12 + (Math.abs(error) - 24) / 48)
+      const nudge = Math.max(-cap, Math.min(cap, error / 24)) * dt * perMs
+      const next = Math.abs(error) > 64 ? target : natural + nudge
       this.position = Math.max(this.position, next)
     }
     this.position = Math.max(this.poses[0].t, Math.min(this.newest, this.position))
